@@ -116,4 +116,61 @@ describe('useInsteadStore', () => {
     const reasonInList = updatedState.reasons.find((r) => r.id === activeId);
     expect(reasonInList?.text).toBe('Updated reason text from test');
   });
+
+  it('does not create duplicate PauseSession IDs if multiple choices occur in one pause session', async () => {
+    const { startPauseSession, chooseAlternative, chooseWatchAnyway } = useInsteadStore.getState();
+    startPauseSession('manual', 'tiktok');
+
+    const stateBefore = useInsteadStore.getState();
+    const sessionId = stateBefore.activeSessionId!;
+    const activeReasonId = stateBefore.activeReason!.id;
+    const reasonShownBefore = stateBefore.reasons.find((r) => r.id === activeReasonId)!.timesShown;
+    const firstAlt = stateBefore.suggestedAlternatives[0];
+
+    await chooseAlternative(firstAlt.id);
+    await chooseWatchAnyway(10, 'reels');
+
+    const stateAfter = useInsteadStore.getState();
+    const matchingSessions = stateAfter.sessions.filter((s) => s.id === sessionId);
+    expect(matchingSessions.length).toBe(1);
+    expect(matchingSessions[0].outcome).toBe('watched');
+    expect(matchingSessions[0].targetApp).toBe('reels');
+
+    const reasonShownAfter = stateAfter.reasons.find((r) => r.id === activeReasonId)!.timesShown;
+    expect(reasonShownAfter).toBe(reasonShownBefore + 1);
+  });
+
+  it('deduplicates addReason case-insensitively and unarchives if archived', async () => {
+    const stateBefore = useInsteadStore.getState();
+    const initialCount = stateBefore.reasons.length;
+    const firstReason = stateBefore.reasons[0];
+
+    // Toggle off (archive) the first reason
+    await stateBefore.toggleReason(firstReason.id);
+    expect(useInsteadStore.getState().reasons.find((r) => r.id === firstReason.id)?.archived).toBe(
+      true
+    );
+
+    // Re-adding the same text should unarchive it rather than creating a duplicate
+    await useInsteadStore.getState().addReason(firstReason.text.toUpperCase());
+    const stateAfter = useInsteadStore.getState();
+    expect(stateAfter.reasons.length).toBe(initialCount);
+    expect(stateAfter.reasons.find((r) => r.id === firstReason.id)?.archived).toBe(false);
+  });
+
+  it('normalizes bare domains to https:// webFallbackUrl and preserves app schemes in addAlternative', async () => {
+    const { addAlternative } = useInsteadStore.getState();
+
+    await addAlternative('Chess', 'Study', '5m puzzle', 'chess.com', 'evening');
+    await addAlternative('Spotify', 'Other', 'Listen to album', 'spotify://', 'any');
+
+    const { alternatives } = useInsteadStore.getState();
+    const chessAlt = alternatives.find((a) => a.title === 'Chess');
+    const spotifyAlt = alternatives.find((a) => a.title === 'Spotify');
+
+    expect(chessAlt?.webFallbackUrl).toBe('https://chess.com');
+    expect(chessAlt?.iosScheme).toBeUndefined();
+    expect(spotifyAlt?.iosScheme).toBe('spotify://');
+    expect(spotifyAlt?.webFallbackUrl).toBeUndefined();
+  });
 });

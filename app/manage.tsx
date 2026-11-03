@@ -13,6 +13,7 @@ import { useRouter } from 'expo-router';
 import { useInsteadStore } from '../src/store/useInsteadStore';
 import { Alternative, AlternativeCategory, TimeOfDayPref } from '../src/types/instead';
 import { APP_REDIRECT_PRESETS, AppRedirectPreset } from '../src/constants/appPresets';
+import { parseCustomTargetUrl } from '../src/lib/deeplinks';
 
 export default function ManageScreen() {
   const router = useRouter();
@@ -89,12 +90,12 @@ export default function ManageScreen() {
   const handleSaveCustomTarget = async (alt: Alternative) => {
     const trimmed = customUrlInput.trim();
     if (!trimmed) return;
-    const isScheme = !trimmed.startsWith('http://') && !trimmed.startsWith('https://');
+    const { iosScheme, webFallbackUrl } = parseCustomTargetUrl(trimmed);
     await updateAlternativeTarget(alt.id, {
       selectedPresetId: 'custom',
-      iosScheme: isScheme ? trimmed : undefined,
+      iosScheme,
       androidPackage: undefined,
-      webFallbackUrl: isScheme ? undefined : trimmed,
+      webFallbackUrl,
       subtitle: `Opens custom: ${trimmed}`,
     });
     setEditingAltId(null);

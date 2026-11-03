@@ -35,6 +35,7 @@ export const MindfulTimerModal: React.FC<MindfulTimerModalProps> = ({ visible, o
       setSecondsRemaining((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
+          setIsRunning(false);
           triggerSuccessNotification();
           return 0;
         }

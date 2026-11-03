@@ -74,22 +74,30 @@ export default function OnboardingScreen() {
 
             <View style={styles.categoryCard}>
               <Text style={styles.categoryTitle}>📚 Study</Text>
-              <Text style={styles.categoryItems}>• Duolingo / Babbel • Flashcards (Anki) • Peak Brain Training</Text>
+              <Text style={styles.categoryItems}>
+                • Language Practice • Flashcards • Brain Training
+              </Text>
             </View>
 
             <View style={styles.categoryCard}>
               <Text style={styles.categoryTitle}>📰 Read</Text>
-              <Text style={styles.categoryItems}>• Instapaper • Google News • Reading book</Text>
+              <Text style={styles.categoryItems}>
+                • Saved Articles • News Briefing • Read a Book
+              </Text>
             </View>
 
             <View style={styles.categoryCard}>
               <Text style={styles.categoryTitle}>🛠️ Work & Home DIY</Text>
-              <Text style={styles.categoryItems}>• Emails • Tasks • DIY & Home Projects Checklist</Text>
+              <Text style={styles.categoryItems}>
+                • Inbox Triage • Quick To-Do List • DIY & Home Projects
+              </Text>
             </View>
 
             <View style={styles.categoryCard}>
               <Text style={styles.categoryTitle}>🌿 Other</Text>
-              <Text style={styles.categoryItems}>• Meditation • 10m Walk • Look out the window</Text>
+              <Text style={styles.categoryItems}>
+                • Breathing Reset • Step Outside for a Walk • Look Out the Window
+              </Text>
             </View>
 
             <TouchableOpacity style={styles.primaryBtn} onPress={() => setStep(3)}>

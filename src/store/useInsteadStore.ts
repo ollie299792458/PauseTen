@@ -22,6 +22,7 @@ import {
 } from '../db/storage';
 import { selectBestReason } from '../features/pause/selectReason';
 import { selectAlternatives } from '../features/pause/selectAlternatives';
+import { parseCustomTargetUrl } from '../lib/deeplinks';
 
 interface InsteadState {
   isReady: boolean;
@@ -209,11 +210,15 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       sessions,
       reasons,
       alternatives,
+      suggestedAlternatives,
     } = get();
 
-    // 1. Update session
+    const sessionId = activeSessionId || `sess_${Date.now()}`;
+    const alreadyLogged = sessions.some((s) => s.id === sessionId);
+
+    // 1. Update or insert session without creating duplicate session IDs
     const session: PauseSession = {
-      id: activeSessionId || `sess_${Date.now()}`,
+      id: sessionId,
       startedAt: activeSessionStartedAt || Date.now(),
       triggerSource: activeTriggerSource || 'manual',
       targetApp: activeTargetApp || 'tiktok',
@@ -223,27 +228,39 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       chosenAlternativeId: alternativeId,
     };
 
-    const nextSessions = [session, ...sessions];
+    const nextSessions = alreadyLogged
+      ? sessions.map((s) => (s.id === sessionId ? session : s))
+      : [session, ...sessions];
 
-    // 2. Increment stats
-    const nextReasons = reasons.map((r) =>
-      r.id === activeReason?.id
-        ? {
-            ...r,
-            timesShown: r.timesShown + 1,
-            timesRedirected: r.timesRedirected + 1,
-            lastShownAt: Date.now(),
-          }
-        : r
-    );
+    // 2. Increment stats (only increment reason shown/redirected once per pause session)
+    const nextReasons = alreadyLogged
+      ? reasons
+      : reasons.map((r) =>
+          r.id === activeReason?.id
+            ? {
+                ...r,
+                timesShown: r.timesShown + 1,
+                timesRedirected: r.timesRedirected + 1,
+                lastShownAt: Date.now(),
+              }
+            : r
+        );
 
     const nextAlternatives = alternatives.map((a) =>
       a.id === alternativeId
         ? { ...a, timesChosen: a.timesChosen + 1, lastChosenAt: Date.now() }
         : a
     );
+    const nextSuggested = suggestedAlternatives.map(
+      (s) => nextAlternatives.find((a) => a.id === s.id) || s
+    );
 
-    set({ sessions: nextSessions, reasons: nextReasons, alternatives: nextAlternatives });
+    set({
+      sessions: nextSessions,
+      reasons: nextReasons,
+      alternatives: nextAlternatives,
+      suggestedAlternatives: nextSuggested,
+    });
     await Promise.all([
       persistSessions(nextSessions),
       persistReasons(nextReasons),
@@ -263,9 +280,11 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     } = get();
 
     const finalTarget = targetApp || activeTargetApp || 'tiktok';
+    const sessionId = activeSessionId || `sess_${Date.now()}`;
+    const alreadyLogged = sessions.some((s) => s.id === sessionId);
 
     const session: PauseSession = {
-      id: activeSessionId || `sess_${Date.now()}`,
+      id: sessionId,
       startedAt: activeSessionStartedAt || Date.now(),
       triggerSource: activeTriggerSource || 'manual',
       targetApp: finalTarget,
@@ -275,12 +294,16 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       timeboxMinutes,
     };
 
-    const nextSessions = [session, ...sessions];
-    const nextReasons = reasons.map((r) =>
-      r.id === activeReason?.id
-        ? { ...r, timesShown: r.timesShown + 1, lastShownAt: Date.now() }
-        : r
-    );
+    const nextSessions = alreadyLogged
+      ? sessions.map((s) => (s.id === sessionId ? session : s))
+      : [session, ...sessions];
+    const nextReasons = alreadyLogged
+      ? reasons
+      : reasons.map((r) =>
+          r.id === activeReason?.id
+            ? { ...r, timesShown: r.timesShown + 1, lastShownAt: Date.now() }
+            : r
+        );
 
     set({ sessions: nextSessions, reasons: nextReasons });
     await Promise.all([persistSessions(nextSessions), persistReasons(nextReasons)]);
@@ -349,10 +372,30 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
   },
 
   addReason: async (text: string) => {
-    const { reasons } = get();
+    const { reasons, activeReason } = get();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    const existing = reasons.find(
+      (r) => r.text.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (existing) {
+      if (existing.archived) {
+        const nextReasons = reasons.map((r) =>
+          r.id === existing.id ? { ...r, archived: false } : r
+        );
+        set({
+          reasons: nextReasons,
+          activeReason: activeReason || { ...existing, archived: false },
+        });
+        await persistReasons(nextReasons);
+      }
+      return;
+    }
+
     const newReason: Reason = {
       id: `reason_manual_${Date.now()}`,
-      text: text.trim(),
+      text: trimmed,
       source: 'manual',
       timesShown: 0,
       timesRedirected: 0,
@@ -361,7 +404,10 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       createdAt: Date.now(),
     };
     const nextReasons = [newReason, ...reasons];
-    set({ reasons: nextReasons });
+    set({
+      reasons: nextReasons,
+      activeReason: activeReason || newReason,
+    });
     await persistReasons(nextReasons);
   },
 
@@ -413,11 +459,15 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       a.id === id ? { ...a, enabled: !a.enabled } : a
     );
 
-    // Refresh suggested alternatives if an enabled one was toggled off
+    // Refresh suggested alternatives if an enabled one was toggled off or fewer than 3 were shown
     let nextSuggested = suggestedAlternatives.map(
       (s) => nextAlternatives.find((a) => a.id === s.id) || s
     );
-    if (nextSuggested.some((s) => !s.enabled)) {
+    const enabledCount = nextAlternatives.filter((a) => a.enabled).length;
+    if (
+      nextSuggested.some((s) => !s.enabled) ||
+      (nextSuggested.length < 3 && enabledCount > nextSuggested.length)
+    ) {
       nextSuggested = selectAlternatives(nextAlternatives, 3);
     }
 
@@ -440,22 +490,18 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
   },
 
   addAlternative: async (title, category, subtitle, linkUrl, timeOfDayPref = 'any') => {
-    const { alternatives } = get();
+    const { alternatives, suggestedAlternatives } = get();
     const trimmedTitle = title.trim();
     const trimmedSubtitle = subtitle?.trim() || 'Custom alternative';
-    const trimmedUrl = linkUrl?.trim();
-
-    // Check if the link is a custom URL scheme or web URL
-    const isScheme =
-      trimmedUrl && !trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://');
+    const { iosScheme, webFallbackUrl } = parseCustomTargetUrl(linkUrl);
 
     const newAlt: Alternative = {
       id: `alt_custom_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       title: trimmedTitle,
       category,
       subtitle: trimmedSubtitle,
-      iosScheme: isScheme ? trimmedUrl : undefined,
-      webFallbackUrl: trimmedUrl ? (isScheme ? undefined : trimmedUrl) : undefined,
+      iosScheme,
+      webFallbackUrl,
       timeOfDayPref,
       enabled: true,
       timesSuggested: 0,
@@ -465,7 +511,12 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     };
 
     const nextAlternatives = [newAlt, ...alternatives];
-    set({ alternatives: nextAlternatives });
+    const nextSuggested =
+      suggestedAlternatives.length < 3
+        ? selectAlternatives(nextAlternatives, 3)
+        : suggestedAlternatives;
+
+    set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });
     await persistAlternatives(nextAlternatives);
   },
 

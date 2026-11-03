@@ -249,6 +249,20 @@ export default function PauseScreen() {
               {isUnlocked ? 'PROMISE KEPT' : 'BREATHE • 10s PAUSE'}
             </Text>
           </View>
+          {isUnlocked && (
+            <TouchableOpacity
+              style={styles.resetPauseBtn}
+              onPress={() => {
+                setSecondsLeft(10);
+                setIsUnlocked(false);
+                setShowWatchAnywayDrawer(false);
+                setActiveTimeboxMins(null);
+                startPauseSession(resolvedSource, resolvedTarget);
+              }}
+            >
+              <Text style={styles.resetPauseBtnText}>↻ Start New 10s Pause</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* First Principles Reason Card */}
@@ -528,6 +542,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1,
     marginTop: 2,
+  },
+  resetPauseBtn: {
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  resetPauseBtnText: {
+    color: '#38BDF8',
+    fontSize: 12,
+    fontWeight: '600',
   },
   reasonCard: {
     backgroundColor: '#1E293B',
