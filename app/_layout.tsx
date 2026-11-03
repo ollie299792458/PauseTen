@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -6,31 +6,33 @@ import * as Notifications from 'expo-notifications';
 
 export default function Layout() {
   const router = useRouter();
+  const handledNotificationIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
 
-    // Handle cold start when opened via notification tap
-    Notifications.getLastNotificationResponseAsync().then((response) => {
-      const data = response?.notification?.request?.content?.data;
+    const handleNotificationResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const notifId = response.notification.request.identifier;
+      if (handledNotificationIds.current.has(notifId)) return;
+
+      const data = response.notification.request.content.data;
       if (data?.sessionId) {
+        handledNotificationIds.current.add(notifId);
         router.push({
           pathname: '/checkin',
           params: { sessionId: String(data.sessionId) },
         });
       }
-    });
+    };
+
+    // Handle cold start when opened via notification tap
+    Notifications.getLastNotificationResponseAsync().then(handleNotificationResponse);
 
     // Handle notification tap while app is in background or foreground
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response?.notification?.request?.content?.data;
-      if (data?.sessionId) {
-        router.push({
-          pathname: '/checkin',
-          params: { sessionId: String(data.sessionId) },
-        });
-      }
-    });
+    const subscription = Notifications.addNotificationResponseReceivedListener(
+      handleNotificationResponse
+    );
 
     return () => {
       subscription.remove();

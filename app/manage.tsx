@@ -467,6 +467,45 @@ export default function ManageScreen() {
                     </View>
                   )}
 
+                  {/* Time of Day Preference Section */}
+                  <View style={styles.presetsSection}>
+                    <Text style={styles.presetSectionTitle}>Best Time of Day:</Text>
+                    <View style={styles.presetChipsRow}>
+                      {(
+                        [
+                          { id: 'any', label: 'Any' },
+                          { id: 'morning', label: 'Morning' },
+                          { id: 'workday', label: 'Workday' },
+                          { id: 'evening', label: 'Evening' },
+                          { id: 'late_night', label: 'Late Night' },
+                        ] as { id: TimeOfDayPref; label: string }[]
+                      ).map((item) => {
+                        const isSelected = alt.timeOfDayPref === item.id;
+                        return (
+                          <TouchableOpacity
+                            key={item.id}
+                            style={[
+                              styles.presetChip,
+                              isSelected && styles.presetChipSelected,
+                            ]}
+                            onPress={() =>
+                              updateAlternativeTarget(alt.id, { timeOfDayPref: item.id })
+                            }
+                          >
+                            <Text
+                              style={[
+                                styles.presetChipText,
+                                isSelected && styles.presetChipTextSelected,
+                              ]}
+                            >
+                              {item.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+
                   {/* Custom URL Editor drawer */}
                   {isEditing && (
                     <View style={styles.customUrlDrawer}>

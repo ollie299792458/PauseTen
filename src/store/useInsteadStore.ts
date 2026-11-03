@@ -42,7 +42,10 @@ interface InsteadState {
   lastShownReasonIds: string[];
 
   // Actions
-  initialize: () => Promise<void>;
+  initialize: (
+    triggerSource?: 'manual' | 'shortcut' | 'widget',
+    targetApp?: TargetApp
+  ) => Promise<void>;
   completeOnboarding: () => Promise<void>;
   startPauseSession: (
     triggerSource?: 'manual' | 'shortcut' | 'widget',
@@ -114,7 +117,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
   activeTargetApp: 'tiktok',
   lastShownReasonIds: [],
 
-  initialize: async () => {
+  initialize: async (triggerSource = 'manual', targetApp = 'tiktok') => {
     const data = await loadInitialAppData();
     set({
       isReady: true,
@@ -126,7 +129,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       promiseStreak: data.promiseStreak,
       lastShownReasonIds: data.lastShownReasonIds || [],
     });
-    get().startPauseSession('manual', 'tiktok');
+    get().startPauseSession(triggerSource, targetApp);
   },
 
   completeOnboarding: async () => {
@@ -149,6 +152,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     const nextAlternatives = alternatives.map((a) =>
       suggestedIds.has(a.id) ? { ...a, timesSuggested: a.timesSuggested + 1 } : a
     );
+    const updatedAlts = alts.map((a) => ({ ...a, timesSuggested: a.timesSuggested + 1 }));
 
     const nextLastShown = reason
       ? [reason.id, ...lastShownReasonIds.filter((id) => id !== reason.id)].slice(0, 4)
@@ -156,7 +160,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
 
     set({
       activeReason: reason,
-      suggestedAlternatives: alts,
+      suggestedAlternatives: updatedAlts,
       alternatives: nextAlternatives,
       activeSessionId: sessionId,
       activeSessionStartedAt: Date.now(),
@@ -179,8 +183,12 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     const nextAlternatives = alternatives.map((a) =>
       nextIds.has(a.id) ? { ...a, timesSuggested: a.timesSuggested + 1 } : a
     );
+    const updatedNextAlts = nextAlts.map((a) => ({
+      ...a,
+      timesSuggested: a.timesSuggested + 1,
+    }));
 
-    set({ suggestedAlternatives: nextAlts, alternatives: nextAlternatives });
+    set({ suggestedAlternatives: updatedNextAlts, alternatives: nextAlternatives });
     persistAlternatives(nextAlternatives);
   },
 
@@ -375,9 +383,10 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       r.id === id ? { ...r, archived: !r.archived } : r
     );
 
-    // If the active reason was just archived, refresh it
+    // If the active reason was just archived (or there was no active reason), refresh it
+    const toggled = nextReasons.find((r) => r.id === id);
     let newActiveReason = activeReason;
-    if (activeReason?.id === id) {
+    if (!activeReason || (activeReason.id === id && toggled?.archived)) {
       newActiveReason = selectBestReason(nextReasons, lastShownReasonIds);
     }
 

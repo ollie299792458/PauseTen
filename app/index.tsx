@@ -10,7 +10,7 @@ import {
   Platform,
   AppState,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import {
   triggerLightImpact,
   triggerMediumImpact,
@@ -26,6 +26,8 @@ import { Alternative, ChecklistListType, TargetApp } from '../src/types/instead'
 
 export default function PauseScreen() {
   const router = useRouter();
+  const pathname = usePathname();
+  const params = useLocalSearchParams<{ target?: string; source?: string }>();
   const {
     isReady,
     onboardingCompleted,
@@ -58,10 +60,27 @@ export default function PauseScreen() {
   const [activeChecklistType, setActiveChecklistType] = useState<ChecklistListType | null>(null);
   const [activeMindfulTimer, setActiveMindfulTimer] = useState<'meditation' | 'walk' | 'watch_dock' | null>(null);
 
-  // Initialize store on mount
+  const validTargets: TargetApp[] = ['tiktok', 'shorts', 'reels'];
+  const resolvedTarget: TargetApp = validTargets.includes(params.target as TargetApp)
+    ? (params.target as TargetApp)
+    : 'tiktok';
+  const resolvedSource: 'manual' | 'shortcut' | 'widget' =
+    params.source === 'widget'
+      ? 'widget'
+      : params.source === 'shortcut' || pathname === '/pause'
+      ? 'shortcut'
+      : 'manual';
+
+  // Initialize store on first mount, or start a new pause session when deep-linked
   useEffect(() => {
-    initialize();
-  }, [initialize]);
+    if (!useInsteadStore.getState().isReady) {
+      initialize(resolvedSource, resolvedTarget);
+    } else {
+      setSecondsLeft(10);
+      setIsUnlocked(false);
+      startPauseSession(resolvedSource, resolvedTarget);
+    }
+  }, [pathname, params.target, params.source]);
 
   // If first launch and onboarding not completed, route to onboarding
   useEffect(() => {
@@ -88,15 +107,17 @@ export default function PauseScreen() {
         setActiveTimeboxMins(null);
         setActiveChecklistType(null);
         setActiveMindfulTimer(null);
-        startPauseSession('manual');
+        startPauseSession(resolvedSource, resolvedTarget);
       }
       appState.current = nextAppState;
     });
     return () => sub.remove();
-  }, [startPauseSession]);
+  }, [startPauseSession, resolvedSource, resolvedTarget]);
 
   // 10-Second Countdown & Android Back Button Interception
   useEffect(() => {
+    if (!isReady || !onboardingCompleted) return;
+
     // Intercept Android hardware back button during the 10s countdown
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!isUnlocked) {
@@ -125,7 +146,7 @@ export default function PauseScreen() {
     }
 
     return () => backHandler.remove();
-  }, [secondsLeft, isUnlocked, recordCountdownComplete]);
+  }, [isReady, onboardingCompleted, secondsLeft, isUnlocked, recordCountdownComplete]);
 
   // Find last regret quote if any
   const lastRegretSession = sessions.find(

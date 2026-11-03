@@ -97,7 +97,10 @@ export async function loadInitialAppData(): Promise<AppStateData> {
     const sessions: PauseSession[] = sessionsRaw[1] ? JSON.parse(sessionsRaw[1]) : [];
     const promiseStreak = streakRaw[1] ? parseInt(streakRaw[1], 10) : 0;
     const lastShownReasonIds: string[] = lastShownRaw[1] ? JSON.parse(lastShownRaw[1]) : [];
-    const onboardingCompleted = onboardingRaw[1] === 'true';
+    const onboardingCompleted =
+      onboardingRaw[1] !== null
+        ? onboardingRaw[1] === 'true'
+        : promiseStreak > 0 || sessions.length > 0;
 
     return {
       reasons,
