@@ -45,17 +45,26 @@
         "LSApplicationQueriesSchemes": [
           "duolingo",
           "babbel",
+          "busuu",
           "anki",
+          "quizlet",
           "peak",
           "instapaper",
+          "omnivore",
+          "readwise",
           "googlenews",
+          "bbcnews",
+          "reuters",
           "ibooks",
           "kindle",
+          "kobo",
           "googlegmail",
+          "ms-outlook",
           "message",
           "snssdk1233",
           "tiktok",
           "youtube",
+          "vnd.youtube",
           "instagram"
         ]
       }

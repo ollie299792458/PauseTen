@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useInsteadStore } from '../src/store/useInsteadStore';
-import { Alternative, AlternativeCategory } from '../src/types/instead';
+import { Alternative, AlternativeCategory, TimeOfDayPref } from '../src/types/instead';
 import { APP_REDIRECT_PRESETS, AppRedirectPreset } from '../src/constants/appPresets';
 
 export default function ManageScreen() {
@@ -20,6 +20,7 @@ export default function ManageScreen() {
     reasons,
     alternatives,
     addReason,
+    updateReason,
     toggleReason,
     deleteReason,
     toggleAlternative,
@@ -31,10 +32,15 @@ export default function ManageScreen() {
   const [activeTab, setActiveTab] = useState<'reasons' | 'alternatives' | 'shortcuts'>('reasons');
   const [newReasonText, setNewReasonText] = useState('');
 
+  // Editing existing reason
+  const [editingReasonId, setEditingReasonId] = useState<string | null>(null);
+  const [editingReasonText, setEditingReasonText] = useState('');
+
   // Custom alternative form state
   const [altTitle, setAltTitle] = useState('');
   const [altSubtitle, setAltSubtitle] = useState('');
   const [altCategory, setAltCategory] = useState<AlternativeCategory>('Study');
+  const [altTimePref, setAltTimePref] = useState<TimeOfDayPref>('any');
   const [altLink, setAltLink] = useState('');
   const [showAddAlt, setShowAddAlt] = useState(false);
 
@@ -48,12 +54,25 @@ export default function ManageScreen() {
     setNewReasonText('');
   };
 
+  const handleStartEditReason = (r: { id: string; text: string }) => {
+    setEditingReasonId(r.id);
+    setEditingReasonText(r.text);
+  };
+
+  const handleSaveEditReason = async (id: string) => {
+    if (!editingReasonText.trim()) return;
+    await updateReason(id, editingReasonText.trim());
+    setEditingReasonId(null);
+    setEditingReasonText('');
+  };
+
   const handleAddAlternative = async () => {
     if (!altTitle.trim()) return;
-    await addAlternative(altTitle, altCategory, altSubtitle, altLink);
+    await addAlternative(altTitle, altCategory, altSubtitle, altLink, altTimePref);
     setAltTitle('');
     setAltSubtitle('');
     setAltLink('');
+    setAltTimePref('any');
     setShowAddAlt(false);
   };
 
@@ -154,13 +173,39 @@ export default function ManageScreen() {
 
             {reasons.map((r) => {
               const isEnabled = !r.archived;
+              const isEditing = editingReasonId === r.id;
               return (
                 <View key={r.id} style={[styles.card, !isEnabled && styles.cardDisabled]}>
-                  <View style={styles.cardHeaderRow}>
-                    <Text style={[styles.cardText, !isEnabled && styles.cardTextDisabled]}>
-                      "{r.text}"
-                    </Text>
-                  </View>
+                  {isEditing ? (
+                    <View style={styles.editReasonDrawer}>
+                      <TextInput
+                        style={styles.formInput}
+                        value={editingReasonText}
+                        onChangeText={setEditingReasonText}
+                        multiline
+                      />
+                      <View style={styles.customUrlBtnRow}>
+                        <TouchableOpacity
+                          style={styles.saveCustomUrlBtn}
+                          onPress={() => handleSaveEditReason(r.id)}
+                        >
+                          <Text style={styles.saveCustomUrlBtnText}>Save</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.cancelCustomUrlBtn}
+                          onPress={() => setEditingReasonId(null)}
+                        >
+                          <Text style={styles.cancelCustomUrlBtnText}>Cancel</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.cardHeaderRow}>
+                      <Text style={[styles.cardText, !isEnabled && styles.cardTextDisabled]}>
+                        "{r.text}"
+                      </Text>
+                    </View>
+                  )}
 
                   <View style={styles.cardActionsRow}>
                     <View style={styles.cardMeta}>
@@ -176,6 +221,15 @@ export default function ManageScreen() {
                     </View>
 
                     <View style={styles.cardButtonsRight}>
+                      {!isEditing && (
+                        <TouchableOpacity
+                          style={styles.editBtn}
+                          onPress={() => handleStartEditReason(r)}
+                        >
+                          <Text style={styles.editBtnText}>✎</Text>
+                        </TouchableOpacity>
+                      )}
+
                       <TouchableOpacity
                         style={[styles.toggleBtn, isEnabled && styles.toggleBtnActive]}
                         onPress={() => toggleReason(r.id)}
@@ -273,6 +327,31 @@ export default function ManageScreen() {
                   onChangeText={setAltLink}
                   autoCapitalize="none"
                 />
+
+                <Text style={styles.inputLabel}>Time of Day Preference</Text>
+                <View style={styles.categoryPickerRow}>
+                  {(['any', 'morning', 'workday', 'evening', 'late_night'] as TimeOfDayPref[]).map(
+                    (pref) => (
+                      <TouchableOpacity
+                        key={pref}
+                        style={[
+                          styles.catOption,
+                          altTimePref === pref && { backgroundColor: '#0284C7' },
+                        ]}
+                        onPress={() => setAltTimePref(pref)}
+                      >
+                        <Text
+                          style={[
+                            styles.catOptionText,
+                            altTimePref === pref && styles.catOptionTextActive,
+                          ]}
+                        >
+                          {pref}
+                        </Text>
+                      </TouchableOpacity>
+                    )
+                  )}
+                </View>
 
                 <TouchableOpacity
                   style={[styles.saveAltBtn, !altTitle.trim() && { opacity: 0.5 }]}
@@ -811,6 +890,25 @@ const styles = StyleSheet.create({
   cancelCustomUrlBtnText: {
     color: '#94A3B8',
     fontSize: 12,
+  },
+  editReasonDrawer: {
+    backgroundColor: '#0F172A',
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    marginBottom: 8,
+  },
+  editBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#334155',
+  },
+  editBtnText: {
+    color: '#38BDF8',
+    fontSize: 13,
+    fontWeight: 'bold',
   },
   toggleBtn: {
     paddingHorizontal: 14,

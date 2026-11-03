@@ -38,9 +38,13 @@ export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
     await requestNotificationPermissions();
     if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
       setTimeout(() => {
-        new window.Notification('Time’s up on your scroll', {
+        const notif = new window.Notification('Time’s up on your scroll', {
           body: `Your ${minutes}-minute limit finished. Ready to step away and reflect?`,
         });
+        notif.onclick = () => {
+          window.focus();
+          window.location.href = `/checkin?sessionId=${sessionId}`;
+        };
       }, minutes * 60 * 1000);
     }
     return 'web-scheduled';

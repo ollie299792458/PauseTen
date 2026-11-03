@@ -1,6 +1,6 @@
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
-import { Alternative } from '../types/instead';
+import { Alternative, TargetApp } from '../types/instead';
 
 export async function openAlternativeTarget(alternative: Alternative): Promise<boolean> {
   // If it's a built-in tool, return false so caller can open the in-app modal
@@ -22,7 +22,7 @@ export async function openAlternativeTarget(alternative: Alternative): Promise<b
       }
     }
 
-    // Try opening via market or fallback to web
+    // Try web fallback if available
     if (alternative.webFallbackUrl) {
       await Linking.openURL(alternative.webFallbackUrl);
       return true;
@@ -56,13 +56,49 @@ export async function openAlternativeTarget(alternative: Alternative): Promise<b
   return false;
 }
 
-export async function openTargetApp(target: 'tiktok' | 'shorts' | 'reels' = 'tiktok') {
-  if (target === 'tiktok') {
-    if (Platform.OS === 'android') {
-      const canOpen = await Linking.canOpenURL('snssdk1233://').catch(() => false);
-      if (canOpen) return Linking.openURL('snssdk1233://');
+export async function openTargetApp(target: TargetApp = 'tiktok'): Promise<boolean> {
+  try {
+    if (target === 'tiktok') {
+      if (Platform.OS === 'android') {
+        const canOpen = await Linking.canOpenURL('snssdk1233://').catch(() => false);
+        if (canOpen) {
+          await Linking.openURL('snssdk1233://');
+          return true;
+        }
+      } else if (Platform.OS === 'ios') {
+        const canOpen = await Linking.canOpenURL('tiktok://').catch(() => false);
+        if (canOpen) {
+          await Linking.openURL('tiktok://');
+          return true;
+        }
+      }
+      await Linking.openURL('https://www.tiktok.com');
+      return true;
     }
-    const webTiktok = 'https://www.tiktok.com';
-    return Linking.openURL(webTiktok);
+
+    if (target === 'reels') {
+      const igScheme = 'instagram://';
+      const canOpen = await Linking.canOpenURL(igScheme).catch(() => false);
+      if (canOpen) {
+        await Linking.openURL(igScheme);
+        return true;
+      }
+      await Linking.openURL('https://www.instagram.com/reels/');
+      return true;
+    }
+
+    if (target === 'shorts') {
+      const ytScheme = Platform.OS === 'android' ? 'vnd.youtube://' : 'youtube://';
+      const canOpen = await Linking.canOpenURL(ytScheme).catch(() => false);
+      if (canOpen) {
+        await Linking.openURL(ytScheme);
+        return true;
+      }
+      await Linking.openURL('https://www.youtube.com/shorts');
+      return true;
+    }
+  } catch (err) {
+    console.warn(`Failed to open target app ${target}:`, err);
   }
+  return false;
 }

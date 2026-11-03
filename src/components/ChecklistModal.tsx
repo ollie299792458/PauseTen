@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -33,7 +33,15 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({
 }) => {
   const [newTitle, setNewTitle] = useState('');
   const [selectedEffort, setSelectedEffort] = useState<EffortTag>('5 min');
-  const [selectedRoom, setSelectedRoom] = useState<string>('Home');
+  const [selectedRoom, setSelectedRoom] = useState<string>(listType === 'flat_todo' ? 'Home' : 'Work');
+
+  const diyAreas = ['Home', 'Kitchen', 'Living Room', 'Desk', 'Hallway', 'Bathroom'];
+  const taskAreas = ['Work', 'Digital', 'Admin', 'Personal', 'General'];
+  const availableAreas = listType === 'flat_todo' ? diyAreas : taskAreas;
+
+  useEffect(() => {
+    setSelectedRoom(listType === 'flat_todo' ? 'Home' : 'Work');
+  }, [listType]);
 
   const filteredItems = items.filter((i) => i.listType === listType);
   const suggestions = listType === 'flat_todo' ? DIY_SUGGESTIONS : TASK_SUGGESTIONS;
@@ -104,6 +112,32 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({
               onChangeText={setNewTitle}
               onSubmitEditing={handleAdd}
             />
+
+            {/* Area Selector */}
+            <View style={styles.areaRow}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {availableAreas.map((area) => (
+                  <TouchableOpacity
+                    key={area}
+                    style={[
+                      styles.areaChip,
+                      selectedRoom === area && styles.areaChipSelected,
+                    ]}
+                    onPress={() => setSelectedRoom(area)}
+                  >
+                    <Text
+                      style={[
+                        styles.areaChipText,
+                        selectedRoom === area && styles.areaChipTextSelected,
+                      ]}
+                    >
+                      {area}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+
             <View style={styles.formRow}>
               <View style={styles.effortSelector}>
                 {(['5 min', '15 min', 'Weekend'] as EffortTag[]).map((eff) => (
@@ -259,7 +293,33 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#374151',
+    marginBottom: 8,
+  },
+  areaRow: {
+    flexDirection: 'row',
     marginBottom: 10,
+  },
+  areaChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#111827',
+    borderWidth: 1,
+    borderColor: '#374151',
+    marginRight: 6,
+  },
+  areaChipSelected: {
+    borderColor: '#38BDF8',
+    backgroundColor: '#0284C7',
+  },
+  areaChipText: {
+    color: '#9CA3AF',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  areaChipTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: 'bold',
   },
   formRow: {
     flexDirection: 'row',

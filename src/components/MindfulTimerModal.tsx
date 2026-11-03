@@ -69,6 +69,15 @@ export const MindfulTimerModal: React.FC<MindfulTimerModalProps> = ({ visible, o
   const secs = secondsRemaining % 60;
   const formattedTime = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 
+  const handleToggleTimer = () => {
+    if (secondsRemaining === 0) {
+      setSecondsRemaining(getInitialSeconds());
+      setIsRunning(true);
+    } else {
+      setIsRunning(!isRunning);
+    }
+  };
+
   return (
     <Modal visible={visible} animationType="fade" transparent>
       <View style={styles.overlay}>
@@ -90,7 +99,7 @@ export const MindfulTimerModal: React.FC<MindfulTimerModalProps> = ({ visible, o
           <View style={styles.btnRow}>
             <TouchableOpacity
               style={styles.toggleBtn}
-              onPress={() => setIsRunning(!isRunning)}
+              onPress={handleToggleTimer}
             >
               <Text style={styles.toggleBtnText}>
                 {secondsRemaining === 0 ? 'Restart' : isRunning ? 'Pause' : 'Resume'}

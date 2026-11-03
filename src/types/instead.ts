@@ -2,6 +2,8 @@ export type AlternativeCategory = 'Study' | 'Read' | 'Work' | 'Other';
 
 export type TimeOfDayPref = 'morning' | 'workday' | 'evening' | 'late_night' | 'any';
 
+export type TargetApp = 'tiktok' | 'shorts' | 'reels';
+
 export type BuiltInToolType = 'flat_todo' | 'tasks' | 'meditation' | 'walk' | 'watch_dock' | null;
 
 export interface Reason {
@@ -41,7 +43,7 @@ export interface ChecklistItem {
   id: string;
   listType: ChecklistListType;
   title: string;
-  roomOrArea?: string; // e.g. 'Kitchen', 'Hallway', 'Desk', 'General'
+  roomOrArea?: string; // e.g. 'Kitchen', 'Hallway', 'Desk', 'General', 'Work'
   effort: EffortTag;
   completed: boolean;
   completedAt: number | null;
@@ -63,7 +65,7 @@ export interface PauseSession {
   id: string;
   startedAt: number;
   triggerSource: 'manual' | 'shortcut' | 'widget';
-  targetApp: 'tiktok' | 'shorts' | 'reels';
+  targetApp: TargetApp;
   countdownCompleted: boolean;
   reasonId: string;
   outcome?: SessionOutcome;

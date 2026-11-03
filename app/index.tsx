@@ -8,6 +8,7 @@ import {
   SafeAreaView,
   ScrollView,
   Platform,
+  AppState,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -21,19 +22,23 @@ import { openAlternativeTarget, openTargetApp } from '../src/lib/deeplinks';
 import { scheduleTimeboxNudge } from '../src/lib/notifications';
 import { ChecklistModal } from '../src/components/ChecklistModal';
 import { MindfulTimerModal } from '../src/components/MindfulTimerModal';
-import { Alternative, BuiltInToolType, ChecklistListType } from '../src/types/instead';
+import { Alternative, ChecklistListType, TargetApp } from '../src/types/instead';
 
 export default function PauseScreen() {
   const router = useRouter();
   const {
     isReady,
+    onboardingCompleted,
     initialize,
     activeReason,
     suggestedAlternatives,
     activeSessionId,
+    activeTargetApp,
     promiseStreak,
     sessions,
     checklistItems,
+    startPauseSession,
+    setActiveTargetApp,
     shuffleAlternatives,
     recordCountdownComplete,
     chooseAlternative,
@@ -47,6 +52,7 @@ export default function PauseScreen() {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [showWatchAnywayDrawer, setShowWatchAnywayDrawer] = useState(false);
   const [activeTimeboxMins, setActiveTimeboxMins] = useState<number | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<TargetApp>(activeTargetApp || 'tiktok');
 
   // Modals for built-in tools
   const [activeChecklistType, setActiveChecklistType] = useState<ChecklistListType | null>(null);
@@ -55,7 +61,39 @@ export default function PauseScreen() {
   // Initialize store on mount
   useEffect(() => {
     initialize();
-  }, []);
+  }, [initialize]);
+
+  // If first launch and onboarding not completed, route to onboarding
+  useEffect(() => {
+    if (isReady && !onboardingCompleted) {
+      router.replace('/onboarding');
+    }
+  }, [isReady, onboardingCompleted, router]);
+
+  // Sync selectedTarget with activeTargetApp
+  useEffect(() => {
+    if (activeTargetApp) {
+      setSelectedTarget(activeTargetApp);
+    }
+  }, [activeTargetApp]);
+
+  // AppState listener: Reset pause timer and state when returning from background
+  const appState = useRef(AppState.currentState);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextAppState) => {
+      if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
+        setSecondsLeft(10);
+        setIsUnlocked(false);
+        setShowWatchAnywayDrawer(false);
+        setActiveTimeboxMins(null);
+        setActiveChecklistType(null);
+        setActiveMindfulTimer(null);
+        startPauseSession('manual');
+      }
+      appState.current = nextAppState;
+    });
+    return () => sub.remove();
+  }, [startPauseSession]);
 
   // 10-Second Countdown & Android Back Button Interception
   useEffect(() => {
@@ -87,11 +125,19 @@ export default function PauseScreen() {
     }
 
     return () => backHandler.remove();
-  }, [secondsLeft, isUnlocked]);
+  }, [secondsLeft, isUnlocked, recordCountdownComplete]);
 
   // Find last regret quote if any
   const lastRegretSession = sessions.find(
     (s) => s.outcome === 'watched' && s.checkInRating === 'regret' && s.checkInNote
+  );
+
+  // Find recent uncompleted check-in from within the last 24h
+  const pendingCheckinSession = sessions.find(
+    (s) =>
+      s.outcome === 'watched' &&
+      !s.checkInRating &&
+      Date.now() - s.startedAt < 24 * 3600 * 1000
   );
 
   const handleSelectAlternative = async (alt: Alternative) => {
@@ -110,9 +156,10 @@ export default function PauseScreen() {
     await openAlternativeTarget(alt);
   };
 
-  const handleSelectWatchAnyway = async (minutes: number) => {
+  const handleSelectWatchAnyway = async (minutes: number, target?: TargetApp) => {
     if (!activeSessionId) return;
-    await chooseWatchAnyway(minutes);
+    const finalTarget = target || selectedTarget || activeTargetApp || 'tiktok';
+    await chooseWatchAnyway(minutes, finalTarget);
     await scheduleTimeboxNudge(minutes, activeSessionId);
     triggerWarningNotification();
 
@@ -121,7 +168,13 @@ export default function PauseScreen() {
       return;
     }
 
-    await openTargetApp('tiktok');
+    await openTargetApp(finalTarget);
+  };
+
+  const targetAppLabels: Record<TargetApp, { label: string; icon: string }> = {
+    tiktok: { label: 'TikTok', icon: '📱' },
+    reels: { label: 'Reels', icon: '📷' },
+    shorts: { label: 'Shorts', icon: '▶️' },
   };
 
   return (
@@ -146,6 +199,26 @@ export default function PauseScreen() {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* Pending Check-In Notice Banner */}
+        {pendingCheckinSession && (
+          <TouchableOpacity
+            style={styles.pendingCheckinBanner}
+            onPress={() =>
+              router.push({
+                pathname: '/checkin',
+                params: { sessionId: pendingCheckinSession.id },
+              })
+            }
+          >
+            <View style={styles.pendingCheckinContent}>
+              <Text style={styles.pendingCheckinTitle}>💭 Did you finish scrolling?</Text>
+              <Text style={styles.pendingCheckinSub}>
+                Take 5 seconds to log your honest reflection →
+              </Text>
+            </View>
+          </TouchableOpacity>
+        )}
 
         {/* 10-Second Micro-Promise Countdown */}
         <View style={styles.timerSection}>
@@ -223,7 +296,9 @@ export default function PauseScreen() {
           <View style={styles.watchAnywayContainer}>
             {activeTimeboxMins !== null ? (
               <View style={styles.activeTimeboxCard}>
-                <Text style={styles.activeTimeboxTitle}>⏱️ Time limit active ({activeTimeboxMins} mins)</Text>
+                <Text style={styles.activeTimeboxTitle}>
+                  ⏱️ Time limit active ({activeTimeboxMins} mins)
+                </Text>
                 <Text style={styles.activeTimeboxSubtitle}>
                   Testing in simulator? Jump straight to the post-scroll reflection screen:
                 </Text>
@@ -255,8 +330,38 @@ export default function PauseScreen() {
             ) : (
               <View style={styles.timeboxDrawer}>
                 <Text style={styles.timeboxPrompt}>
-                  No shame. How long do you want to spend?
+                  No shame. Which app & how long do you want to spend?
                 </Text>
+
+                {/* Target App Switcher Chips */}
+                <View style={styles.targetAppRow}>
+                  {(['tiktok', 'reels', 'shorts'] as TargetApp[]).map((t) => {
+                    const isSelected = selectedTarget === t;
+                    const meta = targetAppLabels[t];
+                    return (
+                      <TouchableOpacity
+                        key={t}
+                        style={[styles.targetChip, isSelected && styles.targetChipSelected]}
+                        onPress={() => {
+                          setSelectedTarget(t);
+                          setActiveTargetApp(t);
+                        }}
+                      >
+                        <Text style={styles.targetChipIcon}>{meta.icon}</Text>
+                        <Text
+                          style={[
+                            styles.targetChipText,
+                            isSelected && styles.targetChipTextSelected,
+                          ]}
+                        >
+                          {meta.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Timebox Buttons */}
                 <View style={styles.timeboxRow}>
                   {[
                     { mins: 5, label: '5 min check' },
@@ -266,7 +371,7 @@ export default function PauseScreen() {
                     <TouchableOpacity
                       key={item.mins}
                       style={styles.timeboxPill}
-                      onPress={() => handleSelectWatchAnyway(item.mins)}
+                      onPress={() => handleSelectWatchAnyway(item.mins, selectedTarget)}
                     >
                       <Text style={styles.timeboxPillText}>{item.label}</Text>
                     </TouchableOpacity>
@@ -352,6 +457,27 @@ const styles = StyleSheet.create({
   },
   iconBtnText: {
     fontSize: 16,
+  },
+  pendingCheckinBanner: {
+    backgroundColor: '#1E293B',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    marginBottom: 16,
+  },
+  pendingCheckinContent: {
+    width: '100%',
+  },
+  pendingCheckinTitle: {
+    color: '#F59E0B',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  pendingCheckinSub: {
+    color: '#CBD5E1',
+    fontSize: 12,
   },
   timerSection: {
     alignItems: 'center',
@@ -517,6 +643,40 @@ const styles = StyleSheet.create({
     color: '#CBD5E1',
     fontSize: 13,
     marginBottom: 12,
+    textAlign: 'center',
+  },
+  targetAppRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 14,
+    width: '100%',
+  },
+  targetChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F172A',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  targetChipSelected: {
+    borderColor: '#38BDF8',
+    backgroundColor: '#0284C7',
+  },
+  targetChipIcon: {
+    fontSize: 13,
+    marginRight: 6,
+  },
+  targetChipText: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  targetChipTextSelected: {
+    color: '#FFFFFF',
   },
   timeboxRow: {
     flexDirection: 'row',

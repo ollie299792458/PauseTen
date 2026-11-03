@@ -10,6 +10,7 @@ const STORAGE_KEYS = {
   PROMISE_STREAK: '@instead_streak_v6',
   INITIALIZED: '@instead_initialized_v6',
   LAST_SHOWN_REASONS: '@instead_last_shown_reasons_v6',
+  ONBOARDING_COMPLETED: '@instead_onboarding_completed_v6',
 };
 
 export interface AppStateData {
@@ -20,6 +21,7 @@ export interface AppStateData {
   promiseStreak: number;
   lastShownReasonIds: string[];
   lastPromiseKeptDate: string | null;
+  onboardingCompleted: boolean;
 }
 
 export async function loadInitialAppData(): Promise<AppStateData> {
@@ -61,6 +63,7 @@ export async function loadInitialAppData(): Promise<AppStateData> {
         [STORAGE_KEYS.SESSIONS, JSON.stringify([])],
         [STORAGE_KEYS.PROMISE_STREAK, '0'],
         [STORAGE_KEYS.LAST_SHOWN_REASONS, JSON.stringify([])],
+        [STORAGE_KEYS.ONBOARDING_COMPLETED, 'false'],
         [STORAGE_KEYS.INITIALIZED, 'true'],
       ]);
 
@@ -72,11 +75,12 @@ export async function loadInitialAppData(): Promise<AppStateData> {
         promiseStreak: 0,
         lastShownReasonIds: [],
         lastPromiseKeptDate: null,
+        onboardingCompleted: false,
       };
     }
 
     // Subsequent runs: read from storage
-    const [reasonsRaw, alternativesRaw, checklistRaw, sessionsRaw, streakRaw, lastShownRaw] =
+    const [reasonsRaw, alternativesRaw, checklistRaw, sessionsRaw, streakRaw, lastShownRaw, onboardingRaw] =
       await AsyncStorage.multiGet([
         STORAGE_KEYS.REASONS,
         STORAGE_KEYS.ALTERNATIVES,
@@ -84,6 +88,7 @@ export async function loadInitialAppData(): Promise<AppStateData> {
         STORAGE_KEYS.SESSIONS,
         STORAGE_KEYS.PROMISE_STREAK,
         STORAGE_KEYS.LAST_SHOWN_REASONS,
+        STORAGE_KEYS.ONBOARDING_COMPLETED,
       ]);
 
     const reasons: Reason[] = reasonsRaw[1] ? JSON.parse(reasonsRaw[1]) : [];
@@ -92,6 +97,7 @@ export async function loadInitialAppData(): Promise<AppStateData> {
     const sessions: PauseSession[] = sessionsRaw[1] ? JSON.parse(sessionsRaw[1]) : [];
     const promiseStreak = streakRaw[1] ? parseInt(streakRaw[1], 10) : 0;
     const lastShownReasonIds: string[] = lastShownRaw[1] ? JSON.parse(lastShownRaw[1]) : [];
+    const onboardingCompleted = onboardingRaw[1] === 'true';
 
     return {
       reasons,
@@ -101,6 +107,7 @@ export async function loadInitialAppData(): Promise<AppStateData> {
       promiseStreak,
       lastShownReasonIds,
       lastPromiseKeptDate: null,
+      onboardingCompleted,
     };
   } catch (err) {
     console.error('Error loading app data from storage:', err);
@@ -112,6 +119,7 @@ export async function loadInitialAppData(): Promise<AppStateData> {
       promiseStreak: 0,
       lastShownReasonIds: [],
       lastPromiseKeptDate: null,
+      onboardingCompleted: false,
     };
   }
 }
@@ -138,4 +146,8 @@ export async function persistStreak(streak: number): Promise<void> {
 
 export async function persistLastShownReasonIds(ids: string[]): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEYS.LAST_SHOWN_REASONS, JSON.stringify(ids));
+}
+
+export async function persistOnboardingCompleted(completed: boolean): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEYS.ONBOARDING_COMPLETED, completed ? 'true' : 'false');
 }

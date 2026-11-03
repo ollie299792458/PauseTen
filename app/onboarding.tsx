@@ -15,17 +15,16 @@ import { useInsteadStore } from '../src/store/useInsteadStore';
 
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { addReason } = useInsteadStore();
+  const { addReason, completeOnboarding } = useInsteadStore();
 
   const [step, setStep] = useState(1);
-  const [personalReason, setPersonalReason] = useState(
-    '5 minutes relaxation becomes 2 hours of zombie scrolling. It never actually relaxes me.'
-  );
+  const [personalReason, setPersonalReason] = useState('');
 
   const handleFinish = async () => {
     if (personalReason.trim()) {
       await addReason(personalReason.trim());
     }
+    await completeOnboarding();
     triggerSuccessNotification();
     router.replace('/');
   };
@@ -48,6 +47,8 @@ export default function OnboardingScreen() {
                 style={styles.textInput}
                 multiline
                 numberOfLines={3}
+                placeholder="e.g. 5 minutes relaxation becomes 2 hours of zombie scrolling. It never actually relaxes me."
+                placeholderTextColor="#64748B"
                 value={personalReason}
                 onChangeText={setPersonalReason}
               />

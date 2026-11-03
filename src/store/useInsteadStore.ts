@@ -7,12 +7,15 @@ import {
   EffortTag,
   PauseSession,
   Reason,
+  TargetApp,
+  TimeOfDayPref,
 } from '../types/instead';
 import {
   loadInitialAppData,
   persistAlternatives,
   persistChecklistItems,
   persistLastShownReasonIds,
+  persistOnboardingCompleted,
   persistReasons,
   persistSessions,
   persistStreak,
@@ -22,6 +25,7 @@ import { selectAlternatives } from '../features/pause/selectAlternatives';
 
 interface InsteadState {
   isReady: boolean;
+  onboardingCompleted: boolean;
   reasons: Reason[];
   alternatives: Alternative[];
   checklistItems: ChecklistItem[];
@@ -32,30 +36,51 @@ interface InsteadState {
   activeReason: Reason | null;
   suggestedAlternatives: Alternative[];
   activeSessionId: string | null;
+  activeSessionStartedAt: number;
+  activeTriggerSource: 'manual' | 'shortcut' | 'widget';
+  activeTargetApp: TargetApp;
   lastShownReasonIds: string[];
 
   // Actions
   initialize: () => Promise<void>;
-  startPauseSession: (triggerSource?: 'manual' | 'shortcut' | 'widget') => void;
+  completeOnboarding: () => Promise<void>;
+  startPauseSession: (
+    triggerSource?: 'manual' | 'shortcut' | 'widget',
+    targetApp?: TargetApp
+  ) => void;
+  setActiveTargetApp: (targetApp: TargetApp) => void;
   shuffleAlternatives: () => void;
   recordCountdownComplete: () => void;
   chooseAlternative: (alternativeId: string) => Promise<void>;
-  chooseWatchAnyway: (timeboxMinutes: number) => Promise<void>;
-  submitCheckIn: (sessionId: string, rating: 'worth_it' | 'neutral' | 'regret', note?: string) => Promise<void>;
+  chooseWatchAnyway: (timeboxMinutes: number, targetApp?: TargetApp) => Promise<void>;
+  submitCheckIn: (
+    sessionId: string,
+    rating: 'worth_it' | 'neutral' | 'regret',
+    note?: string
+  ) => Promise<void>;
 
   // Checklist Actions
-  addChecklistItem: (title: string, listType: ChecklistListType, effort: EffortTag, roomOrArea?: string) => Promise<void>;
+  addChecklistItem: (
+    title: string,
+    listType: ChecklistListType,
+    effort: EffortTag,
+    roomOrArea?: string
+  ) => Promise<void>;
   toggleChecklistItem: (id: string) => Promise<void>;
   deleteChecklistItem: (id: string) => Promise<void>;
 
   // Reason & Alternative management
   addReason: (text: string) => Promise<void>;
+  updateReason: (id: string, text: string) => Promise<void>;
   toggleReason: (id: string) => Promise<void>;
   deleteReason: (id: string) => Promise<void>;
   toggleAlternative: (id: string) => Promise<void>;
   updateAlternativeTarget: (
     id: string,
     updates: {
+      title?: string;
+      category?: AlternativeCategory;
+      timeOfDayPref?: TimeOfDayPref;
       selectedPresetId?: string;
       iosScheme?: string;
       androidPackage?: string;
@@ -67,13 +92,15 @@ interface InsteadState {
     title: string,
     category: AlternativeCategory,
     subtitle?: string,
-    linkUrl?: string
+    linkUrl?: string,
+    timeOfDayPref?: TimeOfDayPref
   ) => Promise<void>;
   deleteAlternative: (id: string) => Promise<void>;
 }
 
 export const useInsteadStore = create<InsteadState>((set, get) => ({
   isReady: false,
+  onboardingCompleted: false,
   reasons: [],
   alternatives: [],
   checklistItems: [],
@@ -82,12 +109,16 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
   activeReason: null,
   suggestedAlternatives: [],
   activeSessionId: null,
+  activeSessionStartedAt: Date.now(),
+  activeTriggerSource: 'manual',
+  activeTargetApp: 'tiktok',
   lastShownReasonIds: [],
 
   initialize: async () => {
     const data = await loadInitialAppData();
     set({
       isReady: true,
+      onboardingCompleted: data.onboardingCompleted,
       reasons: data.reasons,
       alternatives: data.alternatives,
       checklistItems: data.checklistItems,
@@ -95,14 +126,29 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       promiseStreak: data.promiseStreak,
       lastShownReasonIds: data.lastShownReasonIds || [],
     });
-    get().startPauseSession('manual');
+    get().startPauseSession('manual', 'tiktok');
   },
 
-  startPauseSession: (triggerSource = 'manual') => {
+  completeOnboarding: async () => {
+    set({ onboardingCompleted: true });
+    await persistOnboardingCompleted(true);
+  },
+
+  setActiveTargetApp: (targetApp: TargetApp) => {
+    set({ activeTargetApp: targetApp });
+  },
+
+  startPauseSession: (triggerSource = 'manual', targetApp = 'tiktok') => {
     const { reasons, alternatives, lastShownReasonIds } = get();
     const reason = selectBestReason(reasons, lastShownReasonIds);
     const alts = selectAlternatives(alternatives, 3);
     const sessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+    // Increment timesSuggested for the selected alternatives
+    const suggestedIds = new Set(alts.map((a) => a.id));
+    const nextAlternatives = alternatives.map((a) =>
+      suggestedIds.has(a.id) ? { ...a, timesSuggested: a.timesSuggested + 1 } : a
+    );
 
     const nextLastShown = reason
       ? [reason.id, ...lastShownReasonIds.filter((id) => id !== reason.id)].slice(0, 4)
@@ -111,10 +157,15 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     set({
       activeReason: reason,
       suggestedAlternatives: alts,
+      alternatives: nextAlternatives,
       activeSessionId: sessionId,
+      activeSessionStartedAt: Date.now(),
+      activeTriggerSource: triggerSource,
+      activeTargetApp: targetApp,
       lastShownReasonIds: nextLastShown,
     });
 
+    persistAlternatives(nextAlternatives);
     persistLastShownReasonIds(nextLastShown);
   },
 
@@ -122,7 +173,15 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     const { alternatives, suggestedAlternatives } = get();
     const currentIds = suggestedAlternatives.map((a) => a.id);
     const nextAlts = selectAlternatives(alternatives, 3, new Date(), currentIds);
-    set({ suggestedAlternatives: nextAlts });
+    const nextIds = new Set(nextAlts.map((a) => a.id));
+
+    // Increment timesSuggested for the newly shuffled alternatives
+    const nextAlternatives = alternatives.map((a) =>
+      nextIds.has(a.id) ? { ...a, timesSuggested: a.timesSuggested + 1 } : a
+    );
+
+    set({ suggestedAlternatives: nextAlts, alternatives: nextAlternatives });
+    persistAlternatives(nextAlternatives);
   },
 
   recordCountdownComplete: () => {
@@ -133,14 +192,23 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
   },
 
   chooseAlternative: async (alternativeId: string) => {
-    const { activeSessionId, activeReason, sessions, reasons, alternatives } = get();
+    const {
+      activeSessionId,
+      activeSessionStartedAt,
+      activeTriggerSource,
+      activeTargetApp,
+      activeReason,
+      sessions,
+      reasons,
+      alternatives,
+    } = get();
 
     // 1. Update session
     const session: PauseSession = {
       id: activeSessionId || `sess_${Date.now()}`,
-      startedAt: Date.now(),
-      triggerSource: 'manual',
-      targetApp: 'tiktok',
+      startedAt: activeSessionStartedAt || Date.now(),
+      triggerSource: activeTriggerSource || 'manual',
+      targetApp: activeTargetApp || 'tiktok',
       countdownCompleted: true,
       reasonId: activeReason?.id || '',
       outcome: 'redirected',
@@ -152,7 +220,12 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     // 2. Increment stats
     const nextReasons = reasons.map((r) =>
       r.id === activeReason?.id
-        ? { ...r, timesShown: r.timesShown + 1, timesRedirected: r.timesRedirected + 1, lastShownAt: Date.now() }
+        ? {
+            ...r,
+            timesShown: r.timesShown + 1,
+            timesRedirected: r.timesRedirected + 1,
+            lastShownAt: Date.now(),
+          }
         : r
     );
 
@@ -170,14 +243,24 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     ]);
   },
 
-  chooseWatchAnyway: async (timeboxMinutes: number) => {
-    const { activeSessionId, activeReason, sessions, reasons } = get();
+  chooseWatchAnyway: async (timeboxMinutes: number, targetApp?: TargetApp) => {
+    const {
+      activeSessionId,
+      activeSessionStartedAt,
+      activeTriggerSource,
+      activeTargetApp,
+      activeReason,
+      sessions,
+      reasons,
+    } = get();
+
+    const finalTarget = targetApp || activeTargetApp || 'tiktok';
 
     const session: PauseSession = {
       id: activeSessionId || `sess_${Date.now()}`,
-      startedAt: Date.now(),
-      triggerSource: 'manual',
-      targetApp: 'tiktok',
+      startedAt: activeSessionStartedAt || Date.now(),
+      triggerSource: activeTriggerSource || 'manual',
+      targetApp: finalTarget,
       countdownCompleted: true,
       reasonId: activeReason?.id || '',
       outcome: 'watched',
@@ -192,10 +275,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     );
 
     set({ sessions: nextSessions, reasons: nextReasons });
-    await Promise.all([
-      persistSessions(nextSessions),
-      persistReasons(nextReasons),
-    ]);
+    await Promise.all([persistSessions(nextSessions), persistReasons(nextReasons)]);
   },
 
   submitCheckIn: async (sessionId: string, rating, note) => {
@@ -232,7 +312,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       listType,
       title: title.trim(),
       effort,
-      roomOrArea: roomOrArea || 'General',
+      roomOrArea: roomOrArea || (listType === 'flat_todo' ? 'Home' : 'General'),
       completed: false,
       completedAt: null,
       createdAt: Date.now(),
@@ -277,48 +357,88 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     await persistReasons(nextReasons);
   },
 
+  updateReason: async (id: string, text: string) => {
+    const { reasons, activeReason } = get();
+    const nextReasons = reasons.map((r) =>
+      r.id === id ? { ...r, text: text.trim() } : r
+    );
+    const updatedActiveReason =
+      activeReason?.id === id ? { ...activeReason, text: text.trim() } : activeReason;
+
+    set({ reasons: nextReasons, activeReason: updatedActiveReason });
+    await persistReasons(nextReasons);
+  },
+
   toggleReason: async (id: string) => {
-    const { reasons } = get();
+    const { reasons, activeReason, lastShownReasonIds } = get();
     const nextReasons = reasons.map((r) =>
       r.id === id ? { ...r, archived: !r.archived } : r
     );
-    set({ reasons: nextReasons });
+
+    // If the active reason was just archived, refresh it
+    let newActiveReason = activeReason;
+    if (activeReason?.id === id) {
+      newActiveReason = selectBestReason(nextReasons, lastShownReasonIds);
+    }
+
+    set({ reasons: nextReasons, activeReason: newActiveReason });
     await persistReasons(nextReasons);
   },
 
   deleteReason: async (id: string) => {
-    const { reasons } = get();
+    const { reasons, activeReason, lastShownReasonIds } = get();
     const nextReasons = reasons.filter((r) => r.id !== id);
-    set({ reasons: nextReasons });
+
+    let newActiveReason = activeReason;
+    if (activeReason?.id === id) {
+      newActiveReason = selectBestReason(nextReasons, lastShownReasonIds);
+    }
+
+    set({ reasons: nextReasons, activeReason: newActiveReason });
     await persistReasons(nextReasons);
   },
 
   toggleAlternative: async (id: string) => {
-    const { alternatives } = get();
+    const { alternatives, suggestedAlternatives } = get();
     const nextAlternatives = alternatives.map((a) =>
       a.id === id ? { ...a, enabled: !a.enabled } : a
     );
-    set({ alternatives: nextAlternatives });
+
+    // Refresh suggested alternatives if an enabled one was toggled off
+    let nextSuggested = suggestedAlternatives.map(
+      (s) => nextAlternatives.find((a) => a.id === s.id) || s
+    );
+    if (nextSuggested.some((s) => !s.enabled)) {
+      nextSuggested = selectAlternatives(nextAlternatives, 3);
+    }
+
+    set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });
     await persistAlternatives(nextAlternatives);
   },
 
   updateAlternativeTarget: async (id, updates) => {
-    const { alternatives } = get();
+    const { alternatives, suggestedAlternatives } = get();
     const nextAlternatives = alternatives.map((a) =>
       a.id === id ? { ...a, ...updates } : a
     );
-    set({ alternatives: nextAlternatives });
+
+    const nextSuggested = suggestedAlternatives.map(
+      (s) => nextAlternatives.find((a) => a.id === s.id) || s
+    );
+
+    set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });
     await persistAlternatives(nextAlternatives);
   },
 
-  addAlternative: async (title, category, subtitle, linkUrl) => {
+  addAlternative: async (title, category, subtitle, linkUrl, timeOfDayPref = 'any') => {
     const { alternatives } = get();
     const trimmedTitle = title.trim();
     const trimmedSubtitle = subtitle?.trim() || 'Custom alternative';
     const trimmedUrl = linkUrl?.trim();
 
     // Check if the link is a custom URL scheme or web URL
-    const isScheme = trimmedUrl && !trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://');
+    const isScheme =
+      trimmedUrl && !trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://');
 
     const newAlt: Alternative = {
       id: `alt_custom_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -327,7 +447,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       subtitle: trimmedSubtitle,
       iosScheme: isScheme ? trimmedUrl : undefined,
       webFallbackUrl: trimmedUrl ? (isScheme ? undefined : trimmedUrl) : undefined,
-      timeOfDayPref: 'any',
+      timeOfDayPref,
       enabled: true,
       timesSuggested: 0,
       timesChosen: 0,
@@ -341,9 +461,15 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
   },
 
   deleteAlternative: async (id: string) => {
-    const { alternatives } = get();
+    const { alternatives, suggestedAlternatives } = get();
     const nextAlternatives = alternatives.filter((a) => a.id !== id);
-    set({ alternatives: nextAlternatives });
+
+    let nextSuggested = suggestedAlternatives.filter((s) => s.id !== id);
+    if (nextSuggested.length < 3 && nextAlternatives.length >= 3) {
+      nextSuggested = selectAlternatives(nextAlternatives, 3);
+    }
+
+    set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });
     await persistAlternatives(nextAlternatives);
   },
 }));
