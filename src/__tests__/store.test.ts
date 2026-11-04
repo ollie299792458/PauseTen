@@ -1,5 +1,6 @@
 import { useInsteadStore } from '../store/useInsteadStore';
 import { Alternative, Reason } from '../types/instead';
+import { parseCustomTargetUrl } from '../lib/urlParser';
 
 // In-memory mock for AsyncStorage
 const storageMap: Record<string, string> = {};
@@ -16,6 +17,13 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   multiGet: jest.fn(async (keys: string[]) => {
     return keys.map((k) => [k, storageMap[k] || null]);
   }),
+}));
+
+// Mock notifications
+jest.mock('../lib/notifications', () => ({
+  cancelTimeboxNudge: jest.fn(async () => {}),
+  scheduleTimeboxNudge: jest.fn(async () => 'mock-id'),
+  requestNotificationPermissions: jest.fn(async () => true),
 }));
 
 describe('useInsteadStore', () => {
@@ -35,15 +43,6 @@ describe('useInsteadStore', () => {
     expect(state.activeReason).not.toBeNull();
     expect(state.suggestedAlternatives.length).toBe(3);
     expect(state.activeSessionId).not.toBeNull();
-  });
-
-  it('increments timesSuggested on suggested alternatives', () => {
-    const state = useInsteadStore.getState();
-    const suggested = state.suggestedAlternatives;
-    for (const alt of suggested) {
-      const storedAlt = state.alternatives.find((a) => a.id === alt.id);
-      expect(storedAlt?.timesSuggested).toBeGreaterThanOrEqual(1);
-    }
   });
 
   it('records redirected alternative choice with matching startedAt and targetApp', async () => {
@@ -152,25 +151,20 @@ describe('useInsteadStore', () => {
     );
 
     // Re-adding the same text should unarchive it rather than creating a duplicate
-    await useInsteadStore.getState().addReason(firstReason.text.toUpperCase());
+    const res = await useInsteadStore.getState().addReason(firstReason.text.toUpperCase());
+    expect(res.status).toBe('unarchived');
+
     const stateAfter = useInsteadStore.getState();
     expect(stateAfter.reasons.length).toBe(initialCount);
     expect(stateAfter.reasons.find((r) => r.id === firstReason.id)?.archived).toBe(false);
   });
 
-  it('normalizes bare domains to https:// webFallbackUrl and preserves app schemes in addAlternative', async () => {
-    const { addAlternative } = useInsteadStore.getState();
-
-    await addAlternative('Chess', 'Study', '5m puzzle', 'chess.com', 'evening');
-    await addAlternative('Spotify', 'Other', 'Listen to album', 'spotify://', 'any');
-
-    const { alternatives } = useInsteadStore.getState();
-    const chessAlt = alternatives.find((a) => a.title === 'Chess');
-    const spotifyAlt = alternatives.find((a) => a.title === 'Spotify');
-
-    expect(chessAlt?.webFallbackUrl).toBe('https://chess.com');
-    expect(chessAlt?.iosScheme).toBeUndefined();
-    expect(spotifyAlt?.iosScheme).toBe('spotify://');
-    expect(spotifyAlt?.webFallbackUrl).toBeUndefined();
+  it('parses various custom schemes and URLs correctly in urlParser', () => {
+    expect(parseCustomTargetUrl('spotify:album:123')).toEqual({ iosScheme: 'spotify:album:123' });
+    expect(parseCustomTargetUrl('mailto:hello@example.com')).toEqual({ iosScheme: 'mailto:hello@example.com' });
+    expect(parseCustomTargetUrl('tel:123456789')).toEqual({ iosScheme: 'tel:123456789' });
+    expect(parseCustomTargetUrl('duolingo://learn')).toEqual({ iosScheme: 'duolingo://learn' });
+    expect(parseCustomTargetUrl('https://duolingo.com')).toEqual({ webFallbackUrl: 'https://duolingo.com' });
+    expect(parseCustomTargetUrl('chess.com')).toEqual({ webFallbackUrl: 'https://chess.com' });
   });
 });

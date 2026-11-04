@@ -3,13 +3,22 @@ import { Platform } from 'react-native';
 import { Alternative, TargetApp } from '../types/instead';
 export { parseCustomTargetUrl } from './urlParser';
 
-async function openUrlSafely(url: string): Promise<boolean> {
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.open === 'function') {
-    window.open(url, '_blank', 'noopener,noreferrer');
+export async function openUrlSafely(url: string): Promise<boolean> {
+  try {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && typeof window.open === 'function') {
+        const opened = window.open(url, '_blank', 'noopener,noreferrer');
+        if (opened) return true;
+      }
+      await Linking.openURL(url);
+      return true;
+    }
+    await Linking.openURL(url);
     return true;
+  } catch (err) {
+    console.warn(`Failed to open URL ${url}:`, err);
+    return false;
   }
-  await Linking.openURL(url);
-  return true;
 }
 
 export async function openAlternativeTarget(alternative: Alternative): Promise<boolean> {
@@ -18,46 +27,37 @@ export async function openAlternativeTarget(alternative: Alternative): Promise<b
     return false;
   }
 
-  // 1. Android specific package intent handling
+  // 1. If an explicit app scheme exists (e.g. spotify:// or duolingo://), attempt direct open across all native platforms!
+  // Note: On Android & iOS, canOpenURL fails if not declared in manifest / LSApplicationQueriesSchemes.
+  // Direct openURL inside try/catch provides immediate deep linking to user-configured apps.
+  if (Platform.OS !== 'web' && alternative.iosScheme) {
+    try {
+      await Linking.openURL(alternative.iosScheme);
+      return true;
+    } catch {
+      // Direct scheme open failed, fallback below to web or package store
+    }
+  }
+
+  // 2. Android specific package intent fallback
   if (Platform.OS === 'android' && alternative.androidPackage) {
     const playStoreUrl = `market://details?id=${alternative.androidPackage}`;
     const webPlayStore = `https://play.google.com/store/apps/details?id=${alternative.androidPackage}`;
 
-    // On Android, we can try direct scheme if specified
-    if (alternative.iosScheme) {
-      const canOpen = await Linking.canOpenURL(alternative.iosScheme).catch(() => false);
-      if (canOpen) {
-        await Linking.openURL(alternative.iosScheme);
-        return true;
-      }
-    }
-
-    // Try web fallback if available
     if (alternative.webFallbackUrl) {
-      await Linking.openURL(alternative.webFallbackUrl);
-      return true;
+      const opened = await openUrlSafely(alternative.webFallbackUrl);
+      if (opened) return true;
     }
 
-    const canOpenPlay = await Linking.canOpenURL(playStoreUrl).catch(() => false);
-    if (canOpenPlay) {
+    try {
       await Linking.openURL(playStoreUrl);
       return true;
-    } else {
-      await Linking.openURL(webPlayStore);
-      return true;
+    } catch {
+      return openUrlSafely(webPlayStore);
     }
   }
 
-  // 2. iOS custom scheme
-  if (Platform.OS === 'ios' && alternative.iosScheme) {
-    const canOpen = await Linking.canOpenURL(alternative.iosScheme).catch(() => false);
-    if (canOpen) {
-      await Linking.openURL(alternative.iosScheme);
-      return true;
-    }
-  }
-
-  // 3. Web Fallback (or http/https URL stored in iosScheme)
+  // 3. Web Fallback (or http/https URL stored in iosScheme or webFallbackUrl)
   const webUrl =
     alternative.webFallbackUrl ||
     (alternative.iosScheme && /^https?:\/\//i.test(alternative.iosScheme)
@@ -75,16 +75,18 @@ export async function openTargetApp(target: TargetApp = 'tiktok'): Promise<boole
   try {
     if (target === 'tiktok') {
       if (Platform.OS === 'android') {
-        const canOpen = await Linking.canOpenURL('snssdk1233://').catch(() => false);
-        if (canOpen) {
+        try {
           await Linking.openURL('snssdk1233://');
           return true;
+        } catch {
+          // Fall through to web
         }
       } else if (Platform.OS === 'ios') {
-        const canOpen = await Linking.canOpenURL('tiktok://').catch(() => false);
-        if (canOpen) {
+        try {
           await Linking.openURL('tiktok://');
           return true;
+        } catch {
+          // Fall through to web
         }
       }
       return openUrlSafely('https://www.tiktok.com');
@@ -92,11 +94,11 @@ export async function openTargetApp(target: TargetApp = 'tiktok'): Promise<boole
 
     if (target === 'reels') {
       if (Platform.OS !== 'web') {
-        const igScheme = 'instagram://';
-        const canOpen = await Linking.canOpenURL(igScheme).catch(() => false);
-        if (canOpen) {
-          await Linking.openURL(igScheme);
+        try {
+          await Linking.openURL('instagram://');
           return true;
+        } catch {
+          // Fall through to web
         }
       }
       return openUrlSafely('https://www.instagram.com/reels/');
@@ -105,10 +107,11 @@ export async function openTargetApp(target: TargetApp = 'tiktok'): Promise<boole
     if (target === 'shorts') {
       if (Platform.OS !== 'web') {
         const ytScheme = Platform.OS === 'android' ? 'vnd.youtube://' : 'youtube://';
-        const canOpen = await Linking.canOpenURL(ytScheme).catch(() => false);
-        if (canOpen) {
+        try {
           await Linking.openURL(ytScheme);
           return true;
+        } catch {
+          // Fall through to web
         }
       }
       return openUrlSafely('https://www.youtube.com/shorts');

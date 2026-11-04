@@ -11,6 +11,10 @@ if (Platform.OS !== 'web') {
   });
 }
 
+// Map tracking active scheduled notification per session ID
+const activeNotificationsBySession = new Map<string, string>();
+const activeWebTimersBySession = new Map<string, any>();
+
 export async function requestNotificationPermissions(): Promise<boolean> {
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -32,12 +36,39 @@ export async function requestNotificationPermissions(): Promise<boolean> {
   return finalStatus === 'granted';
 }
 
-export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
+export async function cancelTimeboxNudge(sessionId: string): Promise<void> {
   if (Platform.OS === 'web') {
-    // On web, request browser permission if supported and schedule standard web timer
+    const timer = activeWebTimersBySession.get(sessionId);
+    if (timer) {
+      clearTimeout(timer);
+      activeWebTimersBySession.delete(sessionId);
+    }
+    return;
+  }
+
+  const notifId = activeNotificationsBySession.get(sessionId);
+  if (notifId) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(notifId);
+    } catch (err) {
+      console.warn('Failed to cancel scheduled notification:', err);
+    }
+    activeNotificationsBySession.delete(sessionId);
+  }
+}
+
+export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
+  // Cancel any existing nudge for this session before scheduling a new one
+  await cancelTimeboxNudge(sessionId);
+
+  if (Platform.OS === 'web') {
     await requestNotificationPermissions();
-    if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
-      setTimeout(() => {
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      window.Notification.permission === 'granted'
+    ) {
+      const timer = setTimeout(() => {
         const notif = new window.Notification('Time’s up on your scroll', {
           body: `Your ${minutes}-minute limit finished. Ready to step away and reflect?`,
         });
@@ -45,7 +76,9 @@ export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
           window.focus();
           window.location.href = `/checkin?sessionId=${sessionId}`;
         };
+        activeWebTimersBySession.delete(sessionId);
       }, minutes * 60 * 1000);
+      activeWebTimersBySession.set(sessionId, timer);
     }
     return 'web-scheduled';
   }
@@ -61,7 +94,7 @@ export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
     });
   }
 
-  return Notifications.scheduleNotificationAsync({
+  const id = await Notifications.scheduleNotificationAsync({
     content: {
       title: 'Time’s up on your scroll',
       body: `Your ${minutes}-minute limit finished. Ready to step away and reflect?`,
@@ -69,8 +102,13 @@ export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
       sound: true,
     },
     trigger: {
-      seconds: minutes * 60,
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: Math.max(1, Math.round(minutes * 60)),
+      repeats: false,
       channelId: 'timebox',
     },
   });
+
+  activeNotificationsBySession.set(sessionId, id);
+  return id;
 }

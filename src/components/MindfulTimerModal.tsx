@@ -32,19 +32,19 @@ export const MindfulTimerModal: React.FC<MindfulTimerModalProps> = ({ visible, o
     if (!isRunning || secondsRemaining <= 0) return;
 
     const interval = setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          setIsRunning(false);
-          triggerSuccessNotification();
-          return 0;
-        }
-        return prev - 1;
-      });
+      setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
 
     return () => clearInterval(interval);
   }, [isRunning, secondsRemaining]);
+
+  // Handle countdown completion cleanly outside state updater
+  useEffect(() => {
+    if (secondsRemaining === 0 && isRunning) {
+      setIsRunning(false);
+      triggerSuccessNotification();
+    }
+  }, [secondsRemaining, isRunning]);
 
   const titles: Record<string, { title: string; subtitle: string; tip: string }> = {
     meditation: {
@@ -98,10 +98,7 @@ export const MindfulTimerModal: React.FC<MindfulTimerModalProps> = ({ visible, o
           <Text style={styles.tipText}>"{info?.tip}"</Text>
 
           <View style={styles.btnRow}>
-            <TouchableOpacity
-              style={styles.toggleBtn}
-              onPress={handleToggleTimer}
-            >
+            <TouchableOpacity style={styles.toggleBtn} onPress={handleToggleTimer}>
               <Text style={styles.toggleBtnText}>
                 {secondsRemaining === 0 ? 'Restart' : isRunning ? 'Pause' : 'Resume'}
               </Text>

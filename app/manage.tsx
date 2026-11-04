@@ -49,10 +49,21 @@ export default function ManageScreen() {
   const [editingAltId, setEditingAltId] = useState<string | null>(null);
   const [customUrlInput, setCustomUrlInput] = useState('');
 
+  const [reasonFeedback, setReasonFeedback] = useState<string | null>(null);
+
   const handleAddReason = async () => {
     if (!newReasonText.trim()) return;
-    await addReason(newReasonText.trim());
-    setNewReasonText('');
+    const res = await addReason(newReasonText.trim());
+    if (res.status === 'added') {
+      setNewReasonText('');
+      setReasonFeedback('Added reason to rotation ✓');
+    } else if (res.status === 'unarchived') {
+      setNewReasonText('');
+      setReasonFeedback('Unarchived existing reason and enabled it ✓');
+    } else {
+      setReasonFeedback('This reason is already in your list');
+    }
+    setTimeout(() => setReasonFeedback(null), 3000);
   };
 
   const handleStartEditReason = (r: { id: string; text: string }) => {
@@ -171,6 +182,12 @@ export default function ManageScreen() {
                 <Text style={styles.addBtnText}>+ Add Reason</Text>
               </TouchableOpacity>
             </View>
+
+            {reasonFeedback && (
+              <View style={styles.feedbackBanner}>
+                <Text style={styles.feedbackBannerText}>{reasonFeedback}</Text>
+              </View>
+            )}
 
             {reasons.map((r) => {
               const isEnabled = !r.archived;
@@ -748,6 +765,21 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 13,
+  },
+  feedbackBanner: {
+    backgroundColor: '#1E293B',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+  },
+  feedbackBannerText: {
+    color: '#38BDF8',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   card: {
     backgroundColor: '#1E293B',

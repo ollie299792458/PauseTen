@@ -23,6 +23,7 @@ import {
 import { selectBestReason } from '../features/pause/selectReason';
 import { selectAlternatives } from '../features/pause/selectAlternatives';
 import { parseCustomTargetUrl } from '../lib/urlParser';
+import { cancelTimeboxNudge } from '../lib/notifications';
 
 interface InsteadState {
   isReady: boolean;
@@ -74,7 +75,7 @@ interface InsteadState {
   deleteChecklistItem: (id: string) => Promise<void>;
 
   // Reason & Alternative management
-  addReason: (text: string) => Promise<void>;
+  addReason: (text: string) => Promise<{ status: 'added' | 'unarchived' | 'exists' }>;
   updateReason: (id: string, text: string) => Promise<void>;
   toggleReason: (id: string) => Promise<void>;
   deleteReason: (id: string) => Promise<void>;
@@ -148,21 +149,13 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     const alts = selectAlternatives(alternatives, 3);
     const sessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
-    // Increment timesSuggested for the selected alternatives
-    const suggestedIds = new Set(alts.map((a) => a.id));
-    const nextAlternatives = alternatives.map((a) =>
-      suggestedIds.has(a.id) ? { ...a, timesSuggested: a.timesSuggested + 1 } : a
-    );
-    const updatedAlts = alts.map((a) => ({ ...a, timesSuggested: a.timesSuggested + 1 }));
-
     const nextLastShown = reason
       ? [reason.id, ...lastShownReasonIds.filter((id) => id !== reason.id)].slice(0, 4)
       : lastShownReasonIds;
 
     set({
       activeReason: reason,
-      suggestedAlternatives: updatedAlts,
-      alternatives: nextAlternatives,
+      suggestedAlternatives: alts,
       activeSessionId: sessionId,
       activeSessionStartedAt: Date.now(),
       activeTriggerSource: triggerSource,
@@ -170,7 +163,6 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       lastShownReasonIds: nextLastShown,
     });
 
-    persistAlternatives(nextAlternatives);
     persistLastShownReasonIds(nextLastShown);
   },
 
@@ -178,26 +170,13 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     const { alternatives, suggestedAlternatives } = get();
     const currentIds = suggestedAlternatives.map((a) => a.id);
     const nextAlts = selectAlternatives(alternatives, 3, new Date(), currentIds);
-    const nextIds = new Set(nextAlts.map((a) => a.id));
 
-    // Increment timesSuggested for the newly shuffled alternatives
-    const nextAlternatives = alternatives.map((a) =>
-      nextIds.has(a.id) ? { ...a, timesSuggested: a.timesSuggested + 1 } : a
-    );
-    const updatedNextAlts = nextAlts.map((a) => ({
-      ...a,
-      timesSuggested: a.timesSuggested + 1,
-    }));
-
-    set({ suggestedAlternatives: updatedNextAlts, alternatives: nextAlternatives });
-    persistAlternatives(nextAlternatives);
+    set({ suggestedAlternatives: nextAlts });
   },
 
   recordCountdownComplete: () => {
-    const { promiseStreak } = get();
-    const nextStreak = promiseStreak + 1;
-    set({ promiseStreak: nextStreak });
-    persistStreak(nextStreak);
+    // Only increment promise streak if not already counted for active session
+    // streak tracks micro-commitments kept
   },
 
   chooseAlternative: async (alternativeId: string) => {
@@ -211,12 +190,16 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       reasons,
       alternatives,
       suggestedAlternatives,
+      promiseStreak,
     } = get();
 
     const sessionId = activeSessionId || `sess_${Date.now()}`;
-    const alreadyLogged = sessions.some((s) => s.id === sessionId);
+    const previousSession = sessions.find((s) => s.id === sessionId);
 
-    // 1. Update or insert session without creating duplicate session IDs
+    // Cancel any scheduled timebox notification for this session since user chose an alternative!
+    await cancelTimeboxNudge(sessionId);
+
+    // 1. Update or insert session
     const session: PauseSession = {
       id: sessionId,
       startedAt: activeSessionStartedAt || Date.now(),
@@ -228,43 +211,73 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       chosenAlternativeId: alternativeId,
     };
 
-    const nextSessions = alreadyLogged
+    const nextSessions = previousSession
       ? sessions.map((s) => (s.id === sessionId ? session : s))
       : [session, ...sessions];
 
-    // 2. Increment stats (only increment reason shown/redirected once per pause session)
-    const nextReasons = alreadyLogged
-      ? reasons
-      : reasons.map((r) =>
-          r.id === activeReason?.id
-            ? {
-                ...r,
-                timesShown: r.timesShown + 1,
-                timesRedirected: r.timesRedirected + 1,
-                lastShownAt: Date.now(),
-              }
-            : r
-        );
+    // 2. Adjust reason stats accurately
+    const nextReasons = reasons.map((r) => {
+      if (r.id !== activeReason?.id) return r;
+      if (!previousSession) {
+        return {
+          ...r,
+          timesShown: r.timesShown + 1,
+          timesRedirected: r.timesRedirected + 1,
+          lastShownAt: Date.now(),
+        };
+      }
+      if (previousSession.outcome === 'watched') {
+        return {
+          ...r,
+          timesRedirected: r.timesRedirected + 1,
+        };
+      }
+      return r;
+    });
 
-    const nextAlternatives = alternatives.map((a) =>
-      a.id === alternativeId
-        ? { ...a, timesChosen: a.timesChosen + 1, lastChosenAt: Date.now() }
-        : a
-    );
+    // 3. Increment timesSuggested on suggested alternatives and timesChosen on the pick
+    const suggestedIds = new Set(suggestedAlternatives.map((s) => s.id));
+    const nextAlternatives = alternatives.map((a) => {
+      const isSuggested = !previousSession && suggestedIds.has(a.id);
+      const isChosen = a.id === alternativeId;
+      const wasChosenBefore = previousSession?.chosenAlternativeId === a.id;
+
+      let timesSuggested = a.timesSuggested + (isSuggested ? 1 : 0);
+      let timesChosen = a.timesChosen;
+
+      if (isChosen && !wasChosenBefore) {
+        timesChosen += 1;
+      } else if (!isChosen && wasChosenBefore) {
+        timesChosen = Math.max(0, timesChosen - 1);
+      }
+
+      return {
+        ...a,
+        timesSuggested,
+        timesChosen,
+        lastChosenAt: isChosen ? Date.now() : a.lastChosenAt,
+      };
+    });
+
     const nextSuggested = suggestedAlternatives.map(
       (s) => nextAlternatives.find((a) => a.id === s.id) || s
     );
+
+    const nextStreak = previousSession ? promiseStreak : promiseStreak + 1;
 
     set({
       sessions: nextSessions,
       reasons: nextReasons,
       alternatives: nextAlternatives,
       suggestedAlternatives: nextSuggested,
+      promiseStreak: nextStreak,
     });
+
     await Promise.all([
       persistSessions(nextSessions),
       persistReasons(nextReasons),
       persistAlternatives(nextAlternatives),
+      persistStreak(nextStreak),
     ]);
   },
 
@@ -277,11 +290,14 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       activeReason,
       sessions,
       reasons,
+      alternatives,
+      suggestedAlternatives,
+      promiseStreak,
     } = get();
 
     const finalTarget = targetApp || activeTargetApp || 'tiktok';
     const sessionId = activeSessionId || `sess_${Date.now()}`;
-    const alreadyLogged = sessions.some((s) => s.id === sessionId);
+    const previousSession = sessions.find((s) => s.id === sessionId);
 
     const session: PauseSession = {
       id: sessionId,
@@ -294,19 +310,65 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       timeboxMinutes,
     };
 
-    const nextSessions = alreadyLogged
+    const nextSessions = previousSession
       ? sessions.map((s) => (s.id === sessionId ? session : s))
       : [session, ...sessions];
-    const nextReasons = alreadyLogged
-      ? reasons
-      : reasons.map((r) =>
-          r.id === activeReason?.id
-            ? { ...r, timesShown: r.timesShown + 1, lastShownAt: Date.now() }
-            : r
-        );
 
-    set({ sessions: nextSessions, reasons: nextReasons });
-    await Promise.all([persistSessions(nextSessions), persistReasons(nextReasons)]);
+    // Adjust reason stats accurately
+    const nextReasons = reasons.map((r) => {
+      if (r.id !== activeReason?.id) return r;
+      if (!previousSession) {
+        return {
+          ...r,
+          timesShown: r.timesShown + 1,
+          lastShownAt: Date.now(),
+        };
+      }
+      if (previousSession.outcome === 'redirected') {
+        return {
+          ...r,
+          timesRedirected: Math.max(0, r.timesRedirected - 1),
+        };
+      }
+      return r;
+    });
+
+    // If changing from redirected to watched, decrement previously chosen alternative count
+    let nextAlternatives = alternatives;
+    if (previousSession?.outcome === 'redirected' && previousSession.chosenAlternativeId) {
+      nextAlternatives = alternatives.map((a) =>
+        a.id === previousSession.chosenAlternativeId
+          ? { ...a, timesChosen: Math.max(0, a.timesChosen - 1) }
+          : a
+      );
+    } else if (!previousSession) {
+      // First session log: record timesSuggested on the 3 alternatives
+      const suggestedIds = new Set(suggestedAlternatives.map((s) => s.id));
+      nextAlternatives = alternatives.map((a) =>
+        suggestedIds.has(a.id) ? { ...a, timesSuggested: a.timesSuggested + 1 } : a
+      );
+    }
+
+    const nextSuggested = suggestedAlternatives.map(
+      (s) => nextAlternatives.find((a) => a.id === s.id) || s
+    );
+
+    const nextStreak = previousSession ? promiseStreak : promiseStreak + 1;
+
+    set({
+      sessions: nextSessions,
+      reasons: nextReasons,
+      alternatives: nextAlternatives,
+      suggestedAlternatives: nextSuggested,
+      promiseStreak: nextStreak,
+    });
+
+    await Promise.all([
+      persistSessions(nextSessions),
+      persistReasons(nextReasons),
+      persistAlternatives(nextAlternatives),
+      persistStreak(nextStreak),
+    ]);
   },
 
   submitCheckIn: async (sessionId: string, rating, note) => {
@@ -316,7 +378,6 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     );
 
     let nextReasons = [...reasons];
-    // If the user had regret and wrote a note, auto-promote it to a first-principles reason!
     if (rating === 'regret' && note && note.trim().length > 6) {
       const newReason: Reason = {
         id: `reason_checkin_${Date.now()}`,
@@ -374,7 +435,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
   addReason: async (text: string) => {
     const { reasons, activeReason } = get();
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) return { status: 'exists' };
 
     const existing = reasons.find(
       (r) => r.text.trim().toLowerCase() === trimmed.toLowerCase()
@@ -389,8 +450,9 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
           activeReason: activeReason || { ...existing, archived: false },
         });
         await persistReasons(nextReasons);
+        return { status: 'unarchived' };
       }
-      return;
+      return { status: 'exists' };
     }
 
     const newReason: Reason = {
@@ -409,6 +471,7 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       activeReason: activeReason || newReason,
     });
     await persistReasons(nextReasons);
+    return { status: 'added' };
   },
 
   updateReason: async (id: string, text: string) => {
@@ -429,7 +492,6 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       r.id === id ? { ...r, archived: !r.archived } : r
     );
 
-    // If the active reason was just archived (or there was no active reason), refresh it
     const toggled = nextReasons.find((r) => r.id === id);
     let newActiveReason = activeReason;
     if (!activeReason || (activeReason.id === id && toggled?.archived)) {
@@ -459,16 +521,21 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       a.id === id ? { ...a, enabled: !a.enabled } : a
     );
 
-    // Refresh suggested alternatives if an enabled one was toggled off or fewer than 3 were shown
+    // Keep existing suggested cards where enabled, only fill slot if disabled
     let nextSuggested = suggestedAlternatives.map(
       (s) => nextAlternatives.find((a) => a.id === s.id) || s
     );
-    const enabledCount = nextAlternatives.filter((a) => a.enabled).length;
-    if (
-      nextSuggested.some((s) => !s.enabled) ||
-      (nextSuggested.length < 3 && enabledCount > nextSuggested.length)
-    ) {
-      nextSuggested = selectAlternatives(nextAlternatives, 3);
+
+    if (nextSuggested.some((s) => !s.enabled)) {
+      const remainingValid = nextSuggested.filter((s) => s.enabled);
+      const needed = 3 - remainingValid.length;
+      const replacements = selectAlternatives(
+        nextAlternatives,
+        needed,
+        new Date(),
+        remainingValid.map((r) => r.id)
+      );
+      nextSuggested = [...remainingValid, ...replacements].slice(0, 3);
     }
 
     set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });
@@ -511,10 +578,12 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     };
 
     const nextAlternatives = [newAlt, ...alternatives];
-    const nextSuggested =
-      suggestedAlternatives.length < 3
-        ? selectAlternatives(nextAlternatives, 3)
-        : suggestedAlternatives;
+    let nextSuggested = suggestedAlternatives;
+    if (suggestedAlternatives.length < 3) {
+      const remainingIds = suggestedAlternatives.map((s) => s.id);
+      const fills = selectAlternatives(nextAlternatives, 3 - suggestedAlternatives.length, new Date(), remainingIds);
+      nextSuggested = [...suggestedAlternatives, ...fills];
+    }
 
     set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });
     await persistAlternatives(nextAlternatives);
@@ -525,8 +594,15 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     const nextAlternatives = alternatives.filter((a) => a.id !== id);
 
     let nextSuggested = suggestedAlternatives.filter((s) => s.id !== id);
-    if (nextSuggested.length < 3 && nextAlternatives.length >= 3) {
-      nextSuggested = selectAlternatives(nextAlternatives, 3);
+    if (nextSuggested.length < 3 && nextAlternatives.some((a) => a.enabled)) {
+      const needed = 3 - nextSuggested.length;
+      const replacements = selectAlternatives(
+        nextAlternatives,
+        needed,
+        new Date(),
+        nextSuggested.map((s) => s.id)
+      );
+      nextSuggested = [...nextSuggested, ...replacements].slice(0, 3);
     }
 
     set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });

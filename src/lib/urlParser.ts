@@ -7,13 +7,19 @@ export function parseCustomTargetUrl(rawUrl?: string): {
     return {};
   }
 
+  // http or https web URL
   if (/^https?:\/\//i.test(trimmed)) {
     return { webFallbackUrl: trimmed };
   }
 
-  // Custom app scheme like spotify:// or babbel://
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
-    return { iosScheme: trimmed };
+  // Any URI scheme like spotify:, spotify://, mailto:, tel:, duolingo://, etc.
+  // Must start with letter, followed by letters/numbers/+/-/. and a colon, with NO period before the colon
+  const colonIndex = trimmed.indexOf(':');
+  if (colonIndex > 0) {
+    const schemePart = trimmed.substring(0, colonIndex);
+    if (!schemePart.includes('.') && /^[a-zA-Z][a-zA-Z0-9+.-]*$/.test(schemePart)) {
+      return { iosScheme: trimmed };
+    }
   }
 
   // Bare domain or path (e.g. "open.spotify.com" or "duolingo.com") -> normalize to https://

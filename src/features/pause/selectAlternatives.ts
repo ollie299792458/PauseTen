@@ -9,12 +9,8 @@ export function getTimeOfDay(date: Date = new Date()): TimeOfDayPref {
 }
 
 /**
- * Selects 3 alternatives:
- * 1. Guarantees diversity across categories (e.g. Study, Read, Work/Other)
- * 2. Time-of-day weighting:
- *    - Morning/Workday boosts Study & Work (Duolingo, Anki, Emails, DIY tasks)
- *    - Evening/Late-night boosts Read & Other (Books, Instapaper, Meditation, Watch the dock)
- * 3. Shuffle support
+ * Selects alternatives with category diversity and time-of-day weighting.
+ * Supports shuffle exclusions, gracefully falling back if exclusions leave fewer than count.
  */
 export function selectAlternatives(
   alternatives: Alternative[],
@@ -22,7 +18,13 @@ export function selectAlternatives(
   currentTime: Date = new Date(),
   excludedIds: string[] = []
 ): Alternative[] {
-  const enabled = alternatives.filter((a) => a.enabled && !excludedIds.includes(a.id));
+  let enabled = alternatives.filter((a) => a.enabled && !excludedIds.includes(a.id));
+
+  // If excluding items leaves fewer than requested count, relax exclusion to include all enabled
+  if (enabled.length < count) {
+    enabled = alternatives.filter((a) => a.enabled);
+  }
+
   if (enabled.length <= count) return enabled;
 
   const currentPeriod = getTimeOfDay(currentTime);

@@ -96,23 +96,31 @@ export default function PauseScreen() {
     }
   }, [activeTargetApp]);
 
-  // AppState listener: Reset pause timer and state when returning from background
+  // AppState listener: Reset pause timer and state when returning from background after >20s away
   const appState = useRef(AppState.currentState);
+  const backgroundTimeRef = useRef<number | null>(null);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextAppState) => {
-      if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
-        setSecondsLeft(10);
-        setIsUnlocked(false);
-        setShowWatchAnywayDrawer(false);
-        setActiveTimeboxMins(null);
-        setActiveChecklistType(null);
-        setActiveMindfulTimer(null);
-        startPauseSession(resolvedSource, resolvedTarget);
+      if (nextAppState === 'background') {
+        backgroundTimeRef.current = Date.now();
+      } else if (nextAppState === 'active') {
+        const wasAway = backgroundTimeRef.current !== null && Date.now() - backgroundTimeRef.current > 20000;
+        if (wasAway) {
+          setSecondsLeft(10);
+          setIsUnlocked(false);
+          setShowWatchAnywayDrawer(false);
+          setActiveTimeboxMins(null);
+          setActiveChecklistType(null);
+          setActiveMindfulTimer(null);
+          startPauseSession('manual', resolvedTarget);
+        }
+        backgroundTimeRef.current = null;
       }
       appState.current = nextAppState;
     });
     return () => sub.remove();
-  }, [startPauseSession, resolvedSource, resolvedTarget]);
+  }, [startPauseSession, resolvedTarget]);
 
   // 10-Second Countdown & Android Back Button Interception
   useEffect(() => {
@@ -161,11 +169,13 @@ export default function PauseScreen() {
       Date.now() - s.startedAt < 24 * 3600 * 1000
   );
 
-  const handleSelectAlternative = async (alt: Alternative) => {
-    await chooseAlternative(alt.id);
-    triggerMediumImpact();
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
+  const handleSelectAlternative = async (alt: Alternative) => {
+    // If it's a built-in tool, open modal immediately
     if (alt.builtInTool) {
+      chooseAlternative(alt.id);
+      triggerMediumImpact();
       if (alt.builtInTool === 'flat_todo' || alt.builtInTool === 'tasks') {
         setActiveChecklistType(alt.builtInTool);
       } else {
@@ -174,7 +184,16 @@ export default function PauseScreen() {
       return;
     }
 
-    await openAlternativeTarget(alt);
+    // Direct synchronous link dispatch on web to prevent popup blocker blocking async window.open
+    const openPromise = openAlternativeTarget(alt);
+    chooseAlternative(alt.id);
+    triggerMediumImpact();
+
+    const opened = await openPromise;
+    if (!opened && !alt.webFallbackUrl && !alt.iosScheme) {
+      setActionFeedback(`Logged: ${alt.title} ✓ Go do it!`);
+      setTimeout(() => setActionFeedback(null), 3000);
+    }
   };
 
   const handleSelectWatchAnyway = async (minutes: number, target?: TargetApp) => {
@@ -241,6 +260,13 @@ export default function PauseScreen() {
           </TouchableOpacity>
         )}
 
+        {/* Action Feedback Banner */}
+        {actionFeedback && (
+          <View style={styles.feedbackBanner}>
+            <Text style={styles.feedbackBannerText}>{actionFeedback}</Text>
+          </View>
+        )}
+
         {/* 10-Second Micro-Promise Countdown */}
         <View style={styles.timerSection}>
           <View style={[styles.timerRing, isUnlocked && styles.timerRingUnlocked]}>
@@ -257,7 +283,7 @@ export default function PauseScreen() {
                 setIsUnlocked(false);
                 setShowWatchAnywayDrawer(false);
                 setActiveTimeboxMins(null);
-                startPauseSession(resolvedSource, resolvedTarget);
+                startPauseSession('manual', resolvedTarget);
               }}
             >
               <Text style={styles.resetPauseBtnText}>↻ Start New 10s Pause</Text>
@@ -556,6 +582,21 @@ const styles = StyleSheet.create({
     color: '#38BDF8',
     fontSize: 12,
     fontWeight: '600',
+  },
+  feedbackBanner: {
+    backgroundColor: '#064E3B',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#10B981',
+    alignItems: 'center',
+  },
+  feedbackBannerText: {
+    color: '#ECFDF5',
+    fontWeight: '700',
+    fontSize: 13,
   },
   reasonCard: {
     backgroundColor: '#1E293B',
