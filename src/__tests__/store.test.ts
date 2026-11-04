@@ -47,6 +47,23 @@ describe('useInsteadStore', () => {
     expect(state.activeSessionId).not.toBeNull();
   });
 
+  it('increments promiseStreak upon recordCountdownComplete exactly once per session', () => {
+    const { recordCountdownComplete, startPauseSession } = useInsteadStore.getState();
+    const streakBefore = useInsteadStore.getState().promiseStreak;
+
+    recordCountdownComplete();
+    expect(useInsteadStore.getState().promiseStreak).toBe(streakBefore + 1);
+
+    // Calling it again in the same session should NOT increment again
+    recordCountdownComplete();
+    expect(useInsteadStore.getState().promiseStreak).toBe(streakBefore + 1);
+
+    // New pause session allows next increment
+    startPauseSession('manual', 'tiktok');
+    recordCountdownComplete();
+    expect(useInsteadStore.getState().promiseStreak).toBe(streakBefore + 2);
+  });
+
   it('records redirected alternative choice and cancels any scheduled notification', async () => {
     const { startPauseSession, chooseAlternative } = useInsteadStore.getState();
     startPauseSession('shortcut', 'reels');
