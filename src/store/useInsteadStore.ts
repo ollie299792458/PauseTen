@@ -22,7 +22,7 @@ import {
 } from '../db/storage';
 import { selectBestReason } from '../features/pause/selectReason';
 import { selectAlternatives } from '../features/pause/selectAlternatives';
-import { parseCustomTargetUrl } from '../lib/deeplinks';
+import { parseCustomTargetUrl } from '../lib/urlParser';
 
 interface InsteadState {
   isReady: boolean;
