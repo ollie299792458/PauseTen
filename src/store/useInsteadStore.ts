@@ -526,16 +526,19 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       (s) => nextAlternatives.find((a) => a.id === s.id) || s
     );
 
-    if (nextSuggested.some((s) => !s.enabled)) {
-      const remainingValid = nextSuggested.filter((s) => s.enabled);
+    const remainingValid = nextSuggested.filter((s) => s.enabled);
+    if (remainingValid.length < 3) {
       const needed = 3 - remainingValid.length;
       const replacements = selectAlternatives(
         nextAlternatives,
         needed,
         new Date(),
-        remainingValid.map((r) => r.id)
+        remainingValid.map((r) => r.id),
+        false // strict exclusion: do NOT duplicate already shown cards
       );
       nextSuggested = [...remainingValid, ...replacements].slice(0, 3);
+    } else {
+      nextSuggested = remainingValid.slice(0, 3);
     }
 
     set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });
@@ -581,7 +584,13 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
     let nextSuggested = suggestedAlternatives;
     if (suggestedAlternatives.length < 3) {
       const remainingIds = suggestedAlternatives.map((s) => s.id);
-      const fills = selectAlternatives(nextAlternatives, 3 - suggestedAlternatives.length, new Date(), remainingIds);
+      const fills = selectAlternatives(
+        nextAlternatives,
+        3 - suggestedAlternatives.length,
+        new Date(),
+        remainingIds,
+        false // strict exclusion
+      );
       nextSuggested = [...suggestedAlternatives, ...fills];
     }
 
@@ -600,7 +609,8 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
         nextAlternatives,
         needed,
         new Date(),
-        nextSuggested.map((s) => s.id)
+        nextSuggested.map((s) => s.id),
+        false // strict exclusion
       );
       nextSuggested = [...nextSuggested, ...replacements].slice(0, 3);
     }

@@ -170,11 +170,18 @@ export default function PauseScreen() {
   );
 
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const feedbackTimeoutRef = useRef<any>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimeoutRef.current) clearTimeout(feedbackTimeoutRef.current);
+    };
+  }, []);
 
   const handleSelectAlternative = async (alt: Alternative) => {
     // If it's a built-in tool, open modal immediately
     if (alt.builtInTool) {
-      chooseAlternative(alt.id);
+      chooseAlternative(alt.id).catch((err) => console.warn('Failed to record alternative choice:', err));
       triggerMediumImpact();
       if (alt.builtInTool === 'flat_todo' || alt.builtInTool === 'tasks') {
         setActiveChecklistType(alt.builtInTool);
@@ -186,13 +193,14 @@ export default function PauseScreen() {
 
     // Direct synchronous link dispatch on web to prevent popup blocker blocking async window.open
     const openPromise = openAlternativeTarget(alt);
-    chooseAlternative(alt.id);
+    chooseAlternative(alt.id).catch((err) => console.warn('Failed to record alternative choice:', err));
     triggerMediumImpact();
 
     const opened = await openPromise;
-    if (!opened && !alt.webFallbackUrl && !alt.iosScheme) {
+    if (!opened) {
+      if (feedbackTimeoutRef.current) clearTimeout(feedbackTimeoutRef.current);
       setActionFeedback(`Logged: ${alt.title} ✓ Go do it!`);
-      setTimeout(() => setActionFeedback(null), 3000);
+      feedbackTimeoutRef.current = setTimeout(() => setActionFeedback(null), 3000);
     }
   };
 

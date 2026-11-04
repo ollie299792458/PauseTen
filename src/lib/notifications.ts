@@ -11,8 +11,7 @@ if (Platform.OS !== 'web') {
   });
 }
 
-// Map tracking active scheduled notification per session ID
-const activeNotificationsBySession = new Map<string, string>();
+// Map tracking active web timers
 const activeWebTimersBySession = new Map<string, any>();
 
 export async function requestNotificationPermissions(): Promise<boolean> {
@@ -46,14 +45,13 @@ export async function cancelTimeboxNudge(sessionId: string): Promise<void> {
     return;
   }
 
-  const notifId = activeNotificationsBySession.get(sessionId);
-  if (notifId) {
-    try {
-      await Notifications.cancelScheduledNotificationAsync(notifId);
-    } catch (err) {
-      console.warn('Failed to cancel scheduled notification:', err);
-    }
-    activeNotificationsBySession.delete(sessionId);
+  // Use deterministic notification ID based on sessionId so cancellation works
+  // across app restarts, process termination, and background resume!
+  const notifIdentifier = `notif_${sessionId}`;
+  try {
+    await Notifications.cancelScheduledNotificationAsync(notifIdentifier);
+  } catch (err) {
+    console.warn('Failed to cancel scheduled notification:', err);
   }
 }
 
@@ -94,7 +92,9 @@ export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
     });
   }
 
-  const id = await Notifications.scheduleNotificationAsync({
+  const notifIdentifier = `notif_${sessionId}`;
+  return Notifications.scheduleNotificationAsync({
+    identifier: notifIdentifier,
     content: {
       title: 'Time’s up on your scroll',
       body: `Your ${minutes}-minute limit finished. Ready to step away and reflect?`,
@@ -108,7 +108,4 @@ export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
       channelId: 'timebox',
     },
   });
-
-  activeNotificationsBySession.set(sessionId, id);
-  return id;
 }

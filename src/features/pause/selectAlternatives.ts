@@ -11,17 +11,20 @@ export function getTimeOfDay(date: Date = new Date()): TimeOfDayPref {
 /**
  * Selects alternatives with category diversity and time-of-day weighting.
  * Supports shuffle exclusions, gracefully falling back if exclusions leave fewer than count.
+ * @param allowRelaxExclusions When true (default for full shuffle), if exclusions leave fewer than count,
+ * relaxes the exclusions. When false (for slot-filling), strictly excludes excludedIds to prevent duplicates.
  */
 export function selectAlternatives(
   alternatives: Alternative[],
   count: number = 3,
   currentTime: Date = new Date(),
-  excludedIds: string[] = []
+  excludedIds: string[] = [],
+  allowRelaxExclusions: boolean = true
 ): Alternative[] {
   let enabled = alternatives.filter((a) => a.enabled && !excludedIds.includes(a.id));
 
-  // If excluding items leaves fewer than requested count, relax exclusion to include all enabled
-  if (enabled.length < count) {
+  // If excluding items leaves fewer than requested count, only relax if explicitly allowed (e.g. shuffling)
+  if (enabled.length < count && allowRelaxExclusions) {
     enabled = alternatives.filter((a) => a.enabled);
   }
 
