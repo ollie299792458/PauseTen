@@ -19,7 +19,7 @@ import {
 } from '../src/lib/haptics';
 import { useInsteadStore } from '../src/store/useInsteadStore';
 import { openAlternativeTarget, openTargetApp } from '../src/lib/deeplinks';
-import { scheduleTimeboxNudge } from '../src/lib/notifications';
+import { cancelTimeboxNudge, scheduleTimeboxNudge } from '../src/lib/notifications';
 import { ChecklistModal } from '../src/components/ChecklistModal';
 import { MindfulTimerModal } from '../src/components/MindfulTimerModal';
 import { Alternative, ChecklistListType, TargetApp } from '../src/types/instead';
@@ -45,6 +45,7 @@ export default function PauseScreen() {
     recordCountdownComplete,
     chooseAlternative,
     chooseWatchAnyway,
+    dismissCheckIn,
     addChecklistItem,
     toggleChecklistItem,
     deleteChecklistItem,
@@ -71,16 +72,33 @@ export default function PauseScreen() {
       ? 'shortcut'
       : 'manual';
 
-  // Initialize store on first mount, or start a new pause session when deep-linked
+  const isPauseFocused = pathname === '/' || pathname === '/pause';
+  const hasInitializedRef = useRef(false);
+  const lastDeepLinkKeyRef = useRef(`${params.target || ''}:${params.source || ''}`);
+
+  // Initialize store on first mount, or start a new pause session when deep-linked with new params
   useEffect(() => {
+    const currentDeepLinkKey = `${params.target || ''}:${params.source || ''}`;
     if (!useInsteadStore.getState().isReady) {
+      hasInitializedRef.current = true;
+      lastDeepLinkKeyRef.current = currentDeepLinkKey;
       initialize(resolvedSource, resolvedTarget);
-    } else {
+      return;
+    }
+
+    if (!hasInitializedRef.current) {
+      hasInitializedRef.current = true;
+      lastDeepLinkKeyRef.current = currentDeepLinkKey;
+      return;
+    }
+
+    if (isPauseFocused && lastDeepLinkKeyRef.current !== currentDeepLinkKey) {
+      lastDeepLinkKeyRef.current = currentDeepLinkKey;
       setSecondsLeft(10);
       setIsUnlocked(false);
       startPauseSession(resolvedSource, resolvedTarget);
     }
-  }, [pathname, params.target, params.source]);
+  }, [isPauseFocused, params.target, params.source, initialize, startPauseSession, resolvedSource, resolvedTarget]);
 
   // If first launch and onboarding not completed, route to onboarding
   useEffect(() => {
@@ -124,7 +142,7 @@ export default function PauseScreen() {
 
   // 10-Second Countdown & Android Back Button Interception
   useEffect(() => {
-    if (!isReady || !onboardingCompleted) return;
+    if (!isReady || !onboardingCompleted || !isPauseFocused) return;
 
     // Intercept Android hardware back button during the 10s countdown
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -154,7 +172,7 @@ export default function PauseScreen() {
     }
 
     return () => backHandler.remove();
-  }, [isReady, onboardingCompleted, secondsLeft, isUnlocked, recordCountdownComplete]);
+  }, [isReady, onboardingCompleted, isPauseFocused, secondsLeft, isUnlocked, recordCountdownComplete]);
 
   // Find last regret quote if any
   const lastRegretSession = sessions.find(
@@ -166,6 +184,7 @@ export default function PauseScreen() {
     (s) =>
       s.outcome === 'watched' &&
       !s.checkInRating &&
+      !s.checkInDismissed &&
       Date.now() - s.startedAt < 24 * 3600 * 1000
   );
 
@@ -250,22 +269,29 @@ export default function PauseScreen() {
 
         {/* Pending Check-In Notice Banner */}
         {pendingCheckinSession && (
-          <TouchableOpacity
-            style={styles.pendingCheckinBanner}
-            onPress={() =>
-              router.push({
-                pathname: '/checkin',
-                params: { sessionId: pendingCheckinSession.id },
-              })
-            }
-          >
-            <View style={styles.pendingCheckinContent}>
+          <View style={styles.pendingCheckinBanner}>
+            <TouchableOpacity
+              style={styles.pendingCheckinContent}
+              onPress={() =>
+                router.push({
+                  pathname: '/checkin',
+                  params: { sessionId: pendingCheckinSession.id },
+                })
+              }
+            >
               <Text style={styles.pendingCheckinTitle}>💭 Did you finish scrolling?</Text>
               <Text style={styles.pendingCheckinSub}>
                 Take 5 seconds to log your honest reflection →
               </Text>
-            </View>
-          </TouchableOpacity>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.pendingCheckinDismissBtn}
+              onPress={() => dismissCheckIn(pendingCheckinSession.id)}
+              accessibilityLabel="Dismiss reflection reminder"
+            >
+              <Text style={styles.pendingCheckinDismissText}>✕</Text>
+            </TouchableOpacity>
+          </View>
         )}
 
         {/* Action Feedback Banner */}
@@ -384,7 +410,12 @@ export default function PauseScreen() {
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={{ marginTop: 10 }}
-                  onPress={() => setActiveTimeboxMins(null)}
+                  onPress={() => {
+                    if (activeSessionId) {
+                      cancelTimeboxNudge(activeSessionId);
+                    }
+                    setActiveTimeboxMins(null);
+                  }}
                 >
                   <Text style={styles.cancelText}>Reset Timer</Text>
                 </TouchableOpacity>
@@ -528,6 +559,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   pendingCheckinBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#1E293B',
     borderRadius: 14,
     padding: 14,
@@ -536,7 +569,16 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   pendingCheckinContent: {
-    width: '100%',
+    flex: 1,
+  },
+  pendingCheckinDismissBtn: {
+    paddingLeft: 12,
+    paddingVertical: 4,
+  },
+  pendingCheckinDismissText: {
+    color: '#94A3B8',
+    fontSize: 14,
+    fontWeight: '700',
   },
   pendingCheckinTitle: {
     color: '#F59E0B',

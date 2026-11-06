@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -50,6 +50,15 @@ export default function ManageScreen() {
   const [customUrlInput, setCustomUrlInput] = useState('');
 
   const [reasonFeedback, setReasonFeedback] = useState<string | null>(null);
+  const feedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimeoutRef.current) {
+        clearTimeout(feedbackTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const handleAddReason = async () => {
     if (!newReasonText.trim()) return;
@@ -63,7 +72,10 @@ export default function ManageScreen() {
     } else {
       setReasonFeedback('This reason is already in your list');
     }
-    setTimeout(() => setReasonFeedback(null), 3000);
+    if (feedbackTimeoutRef.current) {
+      clearTimeout(feedbackTimeoutRef.current);
+    }
+    feedbackTimeoutRef.current = setTimeout(() => setReasonFeedback(null), 3000);
   };
 
   const handleStartEditReason = (r: { id: string; text: string }) => {

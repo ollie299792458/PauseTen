@@ -64,6 +64,7 @@ interface InsteadState {
     rating: 'worth_it' | 'neutral' | 'regret',
     note?: string
   ) => Promise<void>;
+  dismissCheckIn: (sessionId: string) => Promise<void>;
 
   // Checklist Actions
   addChecklistItem: (
@@ -391,27 +392,52 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
 
   submitCheckIn: async (sessionId: string, rating, note) => {
     const { sessions, reasons } = get();
+    await cancelTimeboxNudge(sessionId);
+
     const updatedSessions = sessions.map((s) =>
       s.id === sessionId ? { ...s, checkInRating: rating, checkInNote: note } : s
     );
 
     let nextReasons = [...reasons];
     if (rating === 'regret' && note && note.trim().length > 6) {
-      const newReason: Reason = {
-        id: `reason_checkin_${Date.now()}`,
-        text: note.trim(),
-        source: 'checkin',
-        timesShown: 0,
-        timesRedirected: 0,
-        lastShownAt: null,
-        archived: false,
-        createdAt: Date.now(),
-      };
-      nextReasons = [newReason, ...nextReasons];
-      await persistReasons(nextReasons);
+      const trimmedNote = note.trim();
+      const existing = reasons.find(
+        (r) => r.text.trim().toLowerCase() === trimmedNote.toLowerCase()
+      );
+      if (existing) {
+        if (existing.archived) {
+          nextReasons = reasons.map((r) =>
+            r.id === existing.id ? { ...r, archived: false } : r
+          );
+          await persistReasons(nextReasons);
+        }
+      } else {
+        const newReason: Reason = {
+          id: `reason_checkin_${Date.now()}`,
+          text: trimmedNote,
+          source: 'checkin',
+          timesShown: 0,
+          timesRedirected: 0,
+          lastShownAt: null,
+          archived: false,
+          createdAt: Date.now(),
+        };
+        nextReasons = [newReason, ...nextReasons];
+        await persistReasons(nextReasons);
+      }
     }
 
     set({ sessions: updatedSessions, reasons: nextReasons });
+    await persistSessions(updatedSessions);
+  },
+
+  dismissCheckIn: async (sessionId: string) => {
+    const { sessions } = get();
+    await cancelTimeboxNudge(sessionId);
+    const updatedSessions = sessions.map((s) =>
+      s.id === sessionId ? { ...s, checkInDismissed: true } : s
+    );
+    set({ sessions: updatedSessions });
     await persistSessions(updatedSessions);
   },
 

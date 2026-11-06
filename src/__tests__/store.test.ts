@@ -103,8 +103,9 @@ describe('useInsteadStore', () => {
     expect(latestSession.targetApp).toBe('shorts');
   });
 
-  it('auto-promotes regret reflections with notes to reasons', async () => {
-    const { startPauseSession, chooseWatchAnyway, submitCheckIn } = useInsteadStore.getState();
+  it('auto-promotes regret reflections with notes to reasons without duplicating and cancels nudge', async () => {
+    const { startPauseSession, chooseWatchAnyway, submitCheckIn, toggleReason } =
+      useInsteadStore.getState();
     startPauseSession('manual', 'tiktok');
     const sessionId = useInsteadStore.getState().activeSessionId!;
     await chooseWatchAnyway(10);
@@ -112,10 +113,43 @@ describe('useInsteadStore', () => {
     const note = 'Turned a 10m limit into 45m and missed dinner.';
     await submitCheckIn(sessionId, 'regret', note);
 
+    expect(cancelTimeboxNudge).toHaveBeenCalledWith(sessionId);
+
     const state = useInsteadStore.getState();
-    const matchingReason = state.reasons.find((r) => r.text === note);
-    expect(matchingReason).toBeDefined();
-    expect(matchingReason?.source).toBe('checkin');
+    const matchingReasons = state.reasons.filter((r) => r.text === note);
+    expect(matchingReasons.length).toBe(1);
+    expect(matchingReasons[0]?.source).toBe('checkin');
+
+    // Archive it and submit another check-in with same note (case-insensitive) -> unarchives without duplicating
+    await toggleReason(matchingReasons[0].id);
+    expect(useInsteadStore.getState().reasons.find((r) => r.id === matchingReasons[0].id)?.archived).toBe(true);
+
+    startPauseSession('manual', 'tiktok');
+    const sessionId2 = useInsteadStore.getState().activeSessionId!;
+    await chooseWatchAnyway(10);
+    await submitCheckIn(sessionId2, 'regret', note.toUpperCase());
+
+    const stateAfter2 = useInsteadStore.getState();
+    const matchingAfter2 = stateAfter2.reasons.filter(
+      (r) => r.text.toLowerCase() === note.toLowerCase()
+    );
+    expect(matchingAfter2.length).toBe(1);
+    expect(matchingAfter2[0].archived).toBe(false);
+  });
+
+  it('dismisses check-in and cancels scheduled notification on dismissCheckIn', async () => {
+    const { startPauseSession, chooseWatchAnyway, dismissCheckIn } = useInsteadStore.getState();
+    startPauseSession('manual', 'tiktok');
+    const sessionId = useInsteadStore.getState().activeSessionId!;
+    await chooseWatchAnyway(5);
+
+    await dismissCheckIn(sessionId);
+
+    expect(cancelTimeboxNudge).toHaveBeenCalledWith(sessionId);
+    const updatedSession = useInsteadStore
+      .getState()
+      .sessions.find((s) => s.id === sessionId);
+    expect(updatedSession?.checkInDismissed).toBe(true);
   });
 
   it('completes onboarding correctly', async () => {

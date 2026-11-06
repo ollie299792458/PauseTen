@@ -73,4 +73,5 @@ export interface PauseSession {
   timeboxMinutes?: number;
   checkInRating?: CheckInRating;
   checkInNote?: string;
+  checkInDismissed?: boolean;
 }

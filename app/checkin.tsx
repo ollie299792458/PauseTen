@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -16,20 +16,36 @@ import { CheckInRating } from '../src/types/instead';
 export default function CheckInScreen() {
   const router = useRouter();
   const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
-  const { submitCheckIn } = useInsteadStore();
+  const { submitCheckIn, dismissCheckIn } = useInsteadStore();
 
   const [selectedRating, setSelectedRating] = useState<CheckInRating | null>(null);
   const [note, setNote] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimeoutRef.current) {
+        clearTimeout(redirectTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const handleSubmit = async () => {
     if (!selectedRating || !sessionId) return;
     await submitCheckIn(sessionId, selectedRating, note);
     triggerSuccessNotification();
     setSubmitted(true);
-    setTimeout(() => {
+    redirectTimeoutRef.current = setTimeout(() => {
       router.replace('/');
     }, 1200);
+  };
+
+  const handleSkip = async () => {
+    if (sessionId) {
+      await dismissCheckIn(sessionId);
+    }
+    router.replace('/');
   };
 
   const ratings: { rating: CheckInRating; label: string; icon: string; desc: string }[] = [
@@ -104,7 +120,7 @@ export default function CheckInScreen() {
               <Text style={styles.submitBtnText}>Save Reflection</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.skipBtn} onPress={() => router.replace('/')}>
+            <TouchableOpacity style={styles.skipBtn} onPress={handleSkip}>
               <Text style={styles.skipBtnText}>Skip</Text>
             </TouchableOpacity>
           </>
