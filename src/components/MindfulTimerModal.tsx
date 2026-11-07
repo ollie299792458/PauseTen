@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Modal, View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { Modal, View, Text, StyleSheet, TouchableOpacity, AppState } from 'react-native';
 import { triggerSuccessNotification } from '../lib/haptics';
 
 interface MindfulTimerModalProps {
@@ -18,30 +18,50 @@ export const MindfulTimerModal: React.FC<MindfulTimerModalProps> = ({ visible, o
 
   const [secondsRemaining, setSecondsRemaining] = useState(getInitialSeconds());
   const [isRunning, setIsRunning] = useState(false);
+  const targetEndTimeRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (visible && type) {
-      setSecondsRemaining(getInitialSeconds());
+      const initSec = getInitialSeconds();
+      setSecondsRemaining(initSec);
+      targetEndTimeRef.current = Date.now() + initSec * 1000;
       setIsRunning(true);
     } else {
       setIsRunning(false);
+      targetEndTimeRef.current = null;
     }
   }, [visible, type]);
 
+  // Wall-clock interval calculation so timer doesn't drift
   useEffect(() => {
     if (!isRunning || secondsRemaining <= 0) return;
 
     const interval = setInterval(() => {
-      setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
+      if (targetEndTimeRef.current !== null) {
+        const diff = Math.max(0, Math.round((targetEndTimeRef.current - Date.now()) / 1000));
+        setSecondsRemaining(diff);
+      }
+    }, 500);
 
     return () => clearInterval(interval);
   }, [isRunning, secondsRemaining]);
+
+  // Re-sync on AppState resume (e.g. phone was locked or app was in background during 10m walk)
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'active' && isRunning && targetEndTimeRef.current !== null) {
+        const diff = Math.max(0, Math.round((targetEndTimeRef.current - Date.now()) / 1000));
+        setSecondsRemaining(diff);
+      }
+    });
+    return () => sub.remove();
+  }, [isRunning]);
 
   // Handle countdown completion cleanly outside state updater
   useEffect(() => {
     if (secondsRemaining === 0 && isRunning) {
       setIsRunning(false);
+      targetEndTimeRef.current = null;
       triggerSuccessNotification();
     }
   }, [secondsRemaining, isRunning]);
@@ -72,10 +92,16 @@ export const MindfulTimerModal: React.FC<MindfulTimerModalProps> = ({ visible, o
 
   const handleToggleTimer = () => {
     if (secondsRemaining === 0) {
-      setSecondsRemaining(getInitialSeconds());
+      const initSec = getInitialSeconds();
+      setSecondsRemaining(initSec);
+      targetEndTimeRef.current = Date.now() + initSec * 1000;
       setIsRunning(true);
+    } else if (isRunning) {
+      setIsRunning(false);
+      targetEndTimeRef.current = null;
     } else {
-      setIsRunning(!isRunning);
+      targetEndTimeRef.current = Date.now() + secondsRemaining * 1000;
+      setIsRunning(true);
     }
   };
 

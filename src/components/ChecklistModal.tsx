@@ -8,6 +8,8 @@ import {
   FlatList,
   TextInput,
   ScrollView,
+  Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { ChecklistItem, ChecklistListType, EffortTag } from '../types/instead';
 import { DIY_SUGGESTIONS, TASK_SUGGESTIONS } from '../db/seed';
@@ -65,7 +67,11 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({
   return (
     <Modal visible={visible} animationType="slide" transparent>
       <View style={styles.modalOverlay}>
-        <View style={styles.modalContainer}>
+        <KeyboardAvoidingView
+          style={styles.keyboardAvoid}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalContainer}>
           {/* Header */}
           <View style={styles.header}>
             <View>
@@ -206,6 +212,7 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({
             )}
           />
         </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
@@ -217,8 +224,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.7)',
     justifyContent: 'flex-end',
   },
-  modalContainer: {
+  keyboardAvoid: {
+    width: '100%',
     height: '85%',
+  },
+  modalContainer: {
+    flex: 1,
     backgroundColor: '#111827',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

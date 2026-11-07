@@ -5,9 +5,11 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  SafeAreaView,
   Platform,
+  KeyboardAvoidingView,
+  ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { triggerSuccessNotification } from '../src/lib/haptics';
 import { useInsteadStore } from '../src/store/useInsteadStore';
@@ -56,76 +58,85 @@ export default function CheckInScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        <Text style={styles.badge}>FEEDBACK LOOP</Text>
-        <Text style={styles.title}>How do you feel after scrolling?</Text>
-        <Text style={styles.subtitle}>
-          First principles work best with your own evidence. Be completely honest.
-        </Text>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text style={styles.badge}>FEEDBACK LOOP</Text>
+          <Text style={styles.title}>How do you feel after scrolling?</Text>
+          <Text style={styles.subtitle}>
+            First principles work best with your own evidence. Be completely honest.
+          </Text>
 
-        {submitted ? (
-          <View style={styles.submittedContainer}>
-            <Text style={styles.submittedCheck}>✓</Text>
-            <Text style={styles.submittedTitle}>Logged to your history</Text>
-            <Text style={styles.submittedSub}>
-              {selectedRating === 'regret' && note
-                ? 'Your note will be shown next time to remind future you.'
-                : 'Returning to home...'}
-            </Text>
-          </View>
-        ) : (
-          <>
-            {/* Rating Cards */}
-            <View style={styles.ratingGrid}>
-              {ratings.map((r) => (
-                <TouchableOpacity
-                  key={r.rating}
-                  style={[
-                    styles.ratingCard,
-                    selectedRating === r.rating && styles.ratingCardSelected,
-                  ]}
-                  onPress={() => setSelectedRating(r.rating)}
-                >
-                  <Text style={styles.ratingIcon}>{r.icon}</Text>
-                  <Text style={styles.ratingLabel}>{r.label}</Text>
-                  <Text style={styles.ratingDesc}>{r.desc}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* Note Input */}
-            <View style={styles.noteSection}>
-              <Text style={styles.noteLabel}>
-                {selectedRating === 'regret'
-                  ? 'What happened? (e.g. "20m turned into 1h, head hurts")'
-                  : 'Quick reflection note (optional)'}
+          {submitted ? (
+            <View style={styles.submittedContainer}>
+              <Text style={styles.submittedCheck}>✓</Text>
+              <Text style={styles.submittedTitle}>Logged to your history</Text>
+              <Text style={styles.submittedSub}>
+                {selectedRating === 'regret' && note
+                  ? 'Your note will be shown next time to remind future you.'
+                  : 'Returning to home...'}
               </Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="Write your honest observation..."
-                placeholderTextColor="#64748B"
-                value={note}
-                onChangeText={setNote}
-                multiline
-                numberOfLines={3}
-              />
             </View>
+          ) : (
+            <>
+              {/* Rating Cards */}
+              <View style={styles.ratingGrid}>
+                {ratings.map((r) => (
+                  <TouchableOpacity
+                    key={r.rating}
+                    style={[
+                      styles.ratingCard,
+                      selectedRating === r.rating && styles.ratingCardSelected,
+                    ]}
+                    onPress={() => setSelectedRating(r.rating)}
+                  >
+                    <Text style={styles.ratingIcon}>{r.icon}</Text>
+                    <Text style={styles.ratingLabel}>{r.label}</Text>
+                    <Text style={styles.ratingDesc}>{r.desc}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
 
-            {/* Submit Button */}
-            <TouchableOpacity
-              disabled={!selectedRating}
-              style={[styles.submitBtn, !selectedRating && styles.submitBtnDisabled]}
-              onPress={handleSubmit}
-            >
-              <Text style={styles.submitBtnText}>Save Reflection</Text>
-            </TouchableOpacity>
+              {/* Note Input */}
+              <View style={styles.noteSection}>
+                <Text style={styles.noteLabel}>
+                  {selectedRating === 'regret'
+                    ? 'What happened? (e.g. "20m turned into 1h, head hurts")'
+                    : 'Quick reflection note (optional)'}
+                </Text>
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="Write your honest observation..."
+                  placeholderTextColor="#64748B"
+                  value={note}
+                  onChangeText={setNote}
+                  multiline
+                  numberOfLines={3}
+                />
+              </View>
 
-            <TouchableOpacity style={styles.skipBtn} onPress={handleSkip}>
-              <Text style={styles.skipBtnText}>Skip</Text>
-            </TouchableOpacity>
-          </>
-        )}
-      </View>
+              {/* Submit Button */}
+              <TouchableOpacity
+                disabled={!selectedRating}
+                style={[styles.submitBtn, !selectedRating && styles.submitBtnDisabled]}
+                onPress={handleSubmit}
+              >
+                <Text style={styles.submitBtnText}>Save Reflection</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.skipBtn} onPress={handleSkip}>
+                <Text style={styles.skipBtnText}>Skip</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -136,9 +147,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#0B0F17',
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     padding: 24,
-    paddingTop: Platform.OS === 'android' ? 36 : 24,
+    paddingTop: 16,
+    paddingBottom: 40,
   },
   badge: {
     color: '#38BDF8',

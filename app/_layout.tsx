@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 
 export default function Layout() {
@@ -40,7 +41,7 @@ export default function Layout() {
   }, [router]);
 
   return (
-    <>
+    <SafeAreaProvider>
       <StatusBar style="light" />
       <Stack
         screenOptions={{
@@ -56,6 +57,6 @@ export default function Layout() {
         <Stack.Screen name="stats" />
         <Stack.Screen name="onboarding" />
       </Stack>
-    </>
+    </SafeAreaProvider>
   );
 }

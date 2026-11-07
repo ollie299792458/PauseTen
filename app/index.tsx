@@ -5,11 +5,12 @@ import {
   StyleSheet,
   TouchableOpacity,
   BackHandler,
-  SafeAreaView,
   ScrollView,
   Platform,
   AppState,
+  Linking,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import {
   triggerLightImpact,
@@ -74,11 +75,11 @@ export default function PauseScreen() {
 
   const isPauseFocused = pathname === '/' || pathname === '/pause';
   const hasInitializedRef = useRef(false);
-  const lastDeepLinkKeyRef = useRef(`${params.target || ''}:${params.source || ''}`);
+  const lastDeepLinkKeyRef = useRef(`${pathname}:${params.target || ''}:${params.source || ''}`);
 
   // Initialize store on first mount, or start a new pause session when deep-linked with new params
   useEffect(() => {
-    const currentDeepLinkKey = `${params.target || ''}:${params.source || ''}`;
+    const currentDeepLinkKey = `${pathname}:${params.target || ''}:${params.source || ''}`;
     if (!useInsteadStore.getState().isReady) {
       hasInitializedRef.current = true;
       lastDeepLinkKeyRef.current = currentDeepLinkKey;
@@ -89,6 +90,9 @@ export default function PauseScreen() {
     if (!hasInitializedRef.current) {
       hasInitializedRef.current = true;
       lastDeepLinkKeyRef.current = currentDeepLinkKey;
+      if (pathname === '/pause') {
+        startPauseSession(resolvedSource, resolvedTarget);
+      }
       return;
     }
 
@@ -96,9 +100,36 @@ export default function PauseScreen() {
       lastDeepLinkKeyRef.current = currentDeepLinkKey;
       setSecondsLeft(10);
       setIsUnlocked(false);
+      setShowWatchAnywayDrawer(false);
+      setActiveTimeboxMins(null);
       startPauseSession(resolvedSource, resolvedTarget);
     }
-  }, [isPauseFocused, params.target, params.source, initialize, startPauseSession, resolvedSource, resolvedTarget]);
+  }, [isPauseFocused, pathname, params.target, params.source, initialize, startPauseSession, resolvedSource, resolvedTarget]);
+
+  // Listen for incoming instead://pause deep links even when already on /pause or /
+  useEffect(() => {
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      if (url && (url.includes('pause') || url === 'instead://' || url === 'instead:///')) {
+        let linkTarget: TargetApp = resolvedTarget;
+        const targetMatch = url.match(/[?&]target=(tiktok|reels|shorts)/i);
+        if (targetMatch && validTargets.includes(targetMatch[1].toLowerCase() as TargetApp)) {
+          linkTarget = targetMatch[1].toLowerCase() as TargetApp;
+        }
+        const sourceMatch = url.match(/[?&]source=(manual|shortcut|widget)/i);
+        const linkSource: 'manual' | 'shortcut' | 'widget' =
+          sourceMatch ? (sourceMatch[1].toLowerCase() as 'manual' | 'shortcut' | 'widget') : 'shortcut';
+
+        setSecondsLeft(10);
+        setIsUnlocked(false);
+        setShowWatchAnywayDrawer(false);
+        setActiveTimeboxMins(null);
+        setActiveChecklistType(null);
+        setActiveMindfulTimer(null);
+        startPauseSession(linkSource, linkTarget);
+      }
+    });
+    return () => sub.remove();
+  }, [startPauseSession, resolvedTarget]);
 
   // If first launch and onboarding not completed, route to onboarding
   useEffect(() => {
@@ -517,7 +548,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: Platform.OS === 'android' ? 24 : 12,
+    paddingTop: 12,
     paddingBottom: 40,
   },
   topBar: {

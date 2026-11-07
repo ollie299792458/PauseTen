@@ -5,10 +5,11 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  SafeAreaView,
   ScrollView,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { triggerSuccessNotification } from '../src/lib/haptics';
 import { useInsteadStore } from '../src/store/useInsteadStore';
@@ -31,7 +32,15 @@ export default function OnboardingScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
         {step === 1 && (
           <View>
             <Text style={styles.badge}>STEP 1 OF 3</Text>
@@ -127,7 +136,8 @@ export default function OnboardingScreen() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </KeyboardAvoidingView>
+  </SafeAreaView>
   );
 }
 
@@ -138,7 +148,8 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 24,
-    paddingTop: Platform.OS === 'android' ? 36 : 24,
+    paddingTop: 16,
+    paddingBottom: 40,
   },
   badge: {
     color: '#38BDF8',
