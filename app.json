@@ -2,6 +2,7 @@
   "expo": {
     "name": "Instead",
     "slug": "instead",
+    "owner": "ollie299792458-apps",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "instead",
@@ -14,7 +15,7 @@
       "backgroundColor": "#0B0F17"
     },
     "android": {
-      "package": "com.instead.app",
+      "package": "com.ollieapps.instead",
       "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -26,7 +27,7 @@
       ]
     },
     "ios": {
-      "bundleIdentifier": "com.instead.app",
+      "bundleIdentifier": "com.ollieapps.instead",
       "buildNumber": "1",
       "supportsTablet": false,
       "infoPlist": {
@@ -72,6 +73,16 @@
     ],
     "experiments": {
       "typedRoutes": false
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "128b16a3-9529-4830-a147-4aac9f145292"
+      }
     }
   }
 }

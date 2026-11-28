@@ -601,14 +601,6 @@ export default function ManageScreen() {
                 4. Action: <Text style={styles.bold}>Open URL</Text> → enter <Text style={styles.code}>instead://pause</Text>.
               </Text>
             </View>
-
-            {/* Privacy & Data Safety Section */}
-            <View style={styles.privacyCard}>
-              <Text style={styles.privacyTitle}>🔒 On-Device Privacy</Text>
-              <Text style={styles.privacyText}>
-                Instead operates entirely on your device. Your reasons, reflections, and pause metrics are stored locally and are never transmitted, analyzed, or shared.
-              </Text>
-            </View>
           </View>
         )}
       </ScrollView>
@@ -1063,24 +1055,5 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     color: '#38BDF8',
     backgroundColor: '#0F172A',
-  },
-  privacyCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 24,
-    borderWidth: 1,
-    borderColor: '#10B981',
-  },
-  privacyTitle: {
-    color: '#10B981',
-    fontSize: 14,
-    fontWeight: 'bold',
-    marginBottom: 6,
-  },
-  privacyText: {
-    color: '#94A3B8',
-    fontSize: 12,
-    lineHeight: 18,
   },
 });
