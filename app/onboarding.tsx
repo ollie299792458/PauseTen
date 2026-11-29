@@ -125,7 +125,7 @@ export default function OnboardingScreen() {
 
             <View style={styles.contractCard}>
               <Text style={styles.contractQuote}>
-                "Before I open short form video (e.g. TikTok, Reels, Shorts, etc.), I will open Instead and pause for 10 seconds. After 10
+                "Before I open short form video (e.g. TikTok, Reels, Shorts, etc.), I will open Pause10 and pause for 10 seconds. After 10
                 seconds, I am completely free to watch or do something else."
               </Text>
             </View>

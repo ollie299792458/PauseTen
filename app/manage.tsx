@@ -579,16 +579,16 @@ export default function ManageScreen() {
         {activeTab === 'shortcuts' && (
           <View>
             <Text style={styles.sectionSubtitle}>
-              How to automatically open Instead before short form video (e.g. TikTok, Reels, Shorts, etc.) out of habit or muscle memory.
+              How to automatically open Pause10 before short form video (e.g. TikTok, Reels, Shorts, etc.) out of habit or muscle memory.
             </Text>
 
             <View style={styles.guideCard}>
               <Text style={styles.guideTitle}>🤖 Android Options</Text>
               <Text style={styles.guideStep}>
-                1. <Text style={styles.bold}>Muscle Memory Hijack:</Text> Move short form video apps off your home screen dock or main folder, and place <Text style={styles.bold}>Instead</Text> in that exact spot.
+                1. <Text style={styles.bold}>Muscle Memory Hijack:</Text> Move short form video apps off your home screen dock or main folder, and place <Text style={styles.bold}>Pause10</Text> in that exact spot.
               </Text>
               <Text style={styles.guideStep}>
-                2. <Text style={styles.bold}>MacroDroid / Tasker:</Text> Set trigger "App Opened: TikTok / Instagram / YouTube" → Action: "Launch App: Instead" (or Open URL <Text style={styles.code}>instead://pause</Text>).
+                2. <Text style={styles.bold}>MacroDroid / Tasker:</Text> Set trigger "App Opened: TikTok / Instagram / YouTube" → Action: "Launch App: Pause10" (or Open URL <Text style={styles.code}>instead://pause</Text>).
               </Text>
             </View>
 
