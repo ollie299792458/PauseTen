@@ -106,10 +106,10 @@ export default function PauseScreen() {
     }
   }, [isPauseFocused, pathname, params.target, params.source, initialize, startPauseSession, resolvedSource, resolvedTarget]);
 
-  // Listen for incoming instead://pause deep links even when already on /pause or /
+  // Listen for incoming pause10://pause deep links even when already on /pause or /
   useEffect(() => {
     const sub = Linking.addEventListener('url', ({ url }) => {
-      if (url && (url.includes('pause') || url === 'instead://' || url === 'instead:///')) {
+      if (url && (url.includes('pause') || url === 'pause10://' || url === 'pause10:///')) {
         let linkTarget: TargetApp = resolvedTarget;
         const targetMatch = url.match(/[?&]target=(tiktok|reels|shorts)/i);
         if (targetMatch && validTargets.includes(targetMatch[1].toLowerCase() as TargetApp)) {

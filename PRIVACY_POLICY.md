@@ -26,4 +26,4 @@ We may update this Privacy Policy from time to time. Any changes will be posted 
 
 ## 7. Contact
 If you have questions about this Privacy Policy, please open an issue or contact the developer via the GitHub repository:
-https://github.com/ollie299792458/instead
+https://github.com/ollie299792458/PauseTen

@@ -5,7 +5,7 @@
     "owner": "ollie299792458-apps",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "instead",
+    "scheme": "pause10",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0F17",
     "icon": "./assets/icon.png",

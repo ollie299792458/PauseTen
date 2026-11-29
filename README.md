@@ -1,4 +1,4 @@
-# Instead — Pause, Remember Why, Do Instead
+# Pause10 — Pause, Remember Why, Do Instead
 
 > A calm, non-adversarial micro-contract app to replace impulse short form video scrolling with intentional actions derived from first principles.
 
@@ -27,7 +27,7 @@
 ## Running the App
 
 ### Requirements
-- Node.js 18+
+- Node.js 22+
 - [Expo Go](https://expo.dev/client) app installed on your Android device (from Google Play Store)
 
 ### Development
@@ -42,5 +42,5 @@ npx expo start
 ```
 
 ### Automatic Interception (Android & iOS)
-- **Android Muscle Memory:** Move short form video apps off your dock or home screen, and place **Instead** in that exact position. Alternatively, use MacroDroid/Tasker with trigger "App Opened: TikTok / Instagram / YouTube" → Action "Open URL: `instead://pause`".
-- **iOS Shortcuts:** Create a Personal Automation: When short form video (e.g. TikTok, Reels, Shorts, etc.) opens → Open URL `instead://pause`.
+- **Android Muscle Memory:** Move short form video apps off your dock or home screen, and place **Pause10** in that exact position. Alternatively, use MacroDroid/Tasker with trigger "App Opened: TikTok / Instagram / YouTube" → Action "Open URL: `pause10://pause`".
+- **iOS Shortcuts:** Create a Personal Automation: When short form video (e.g. TikTok, Reels, Shorts, etc.) opens → Open URL `pause10://pause`.

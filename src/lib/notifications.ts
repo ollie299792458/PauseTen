@@ -99,7 +99,7 @@ export async function scheduleTimeboxNudge(minutes: number, sessionId: string) {
     content: {
       title: 'Time’s up on your scroll',
       body: `Your ${minutes}-minute limit finished. Ready to step away and reflect?`,
-      data: { sessionId, url: `instead://checkin?sessionId=${sessionId}` },
+      data: { sessionId, url: `pause10://checkin?sessionId=${sessionId}` },
       sound: true,
     },
     trigger: {
