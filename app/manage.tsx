@@ -15,12 +15,17 @@ import { useInsteadStore } from '../src/store/useInsteadStore';
 import { Alternative, AlternativeCategory, TimeOfDayPref } from '../src/types/instead';
 import { APP_REDIRECT_PRESETS, AppRedirectPreset } from '../src/constants/appPresets';
 import { parseCustomTargetUrl } from '../src/lib/deeplinks';
+import { parseAndValidateBackup, serializeBackup } from '../src/lib/backup';
+import { exportBackupFile, pickBackupFileContent } from '../src/lib/backupFileIO';
 
 export default function ManageScreen() {
   const router = useRouter();
   const {
     reasons,
     alternatives,
+    checklistItems,
+    sessions,
+    promiseStreak,
     addReason,
     updateReason,
     toggleReason,
@@ -29,10 +34,15 @@ export default function ManageScreen() {
     updateAlternativeTarget,
     addAlternative,
     deleteAlternative,
+    getBackupData,
+    importBackupData,
   } = useInsteadStore();
 
-  const [activeTab, setActiveTab] = useState<'reasons' | 'alternatives' | 'shortcuts'>('reasons');
+  const [activeTab, setActiveTab] = useState<'reasons' | 'alternatives' | 'shortcuts' | 'backup'>('reasons');
   const [newReasonText, setNewReasonText] = useState('');
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Editing existing reason
   const [editingReasonId, setEditingReasonId] = useState<string | null>(null);
@@ -126,6 +136,53 @@ export default function ManageScreen() {
     setCustomUrlInput('');
   };
 
+  const handleExportBackup = async () => {
+    setBackupBusy(true);
+    setBackupStatus(null);
+    try {
+      const json = serializeBackup(getBackupData());
+      const { filename, method } = await exportBackupFile(json);
+      setBackupStatus({
+        type: 'success',
+        text:
+          method === 'download'
+            ? `Downloaded ${filename} ✓`
+            : `Backup ready (${filename}) ✓`,
+      });
+    } catch (err) {
+      setBackupStatus({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to export backup.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportBackup = async () => {
+    setBackupBusy(true);
+    setBackupStatus(null);
+    try {
+      const raw = await pickBackupFileContent();
+      if (raw === null) {
+        return;
+      }
+      const snapshot = parseAndValidateBackup(raw);
+      const res = await importBackupData(snapshot.data, importMode);
+      setBackupStatus({
+        type: 'success',
+        text: `${importMode === 'merge' ? 'Merged' : 'Restored'} ${res.sessionsCount} pauses, ${res.reasonsCount} reasons, streak ${res.streak} ✓`,
+      });
+    } catch (err) {
+      setBackupStatus({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to import backup.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const categories: AlternativeCategory[] = ['Study', 'Read', 'Work', 'Other'];
 
   const categoryColors: Record<AlternativeCategory, string> = {
@@ -156,7 +213,7 @@ export default function ManageScreen() {
           onPress={() => setActiveTab('reasons')}
         >
           <Text style={[styles.tabText, activeTab === 'reasons' && styles.tabTextActive]}>
-            My Reasons
+            Reasons
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -172,7 +229,15 @@ export default function ManageScreen() {
           onPress={() => setActiveTab('shortcuts')}
         >
           <Text style={[styles.tabText, activeTab === 'shortcuts' && styles.tabTextActive]}>
-            Intercept Setup
+            Intercept
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'backup' && styles.tabActive]}
+          onPress={() => setActiveTab('backup')}
+        >
+          <Text style={[styles.tabText, activeTab === 'backup' && styles.tabTextActive]}>
+            Backup
           </Text>
         </TouchableOpacity>
       </View>
@@ -600,6 +665,126 @@ export default function ManageScreen() {
               <Text style={styles.guideStep}>
                 4. Action: <Text style={styles.bold}>Open URL</Text> → enter <Text style={styles.code}>pause10://pause</Text>.
               </Text>
+            </View>
+          </View>
+        )}
+
+        {/* Backup & Restore Tab */}
+        {activeTab === 'backup' && (
+          <View>
+            <Text style={styles.sectionSubtitle}>
+              Keep your streaks, reasons, and pause history safe if you lose or switch phones.
+            </Text>
+
+            {backupStatus && (
+              <View
+                style={[
+                  styles.feedbackBanner,
+                  backupStatus.type === 'error' && styles.errorBanner,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.feedbackBannerText,
+                    backupStatus.type === 'error' && styles.errorBannerText,
+                  ]}
+                >
+                  {backupStatus.text}
+                </Text>
+              </View>
+            )}
+
+            {/* Automatic OS Backup Card */}
+            <View style={styles.guideCard}>
+              <Text style={styles.guideTitle}>☁️ Automatic Cloud Backup</Text>
+              <Text style={styles.guideStep}>
+                <Text style={styles.bold}>Android Auto Backup:</Text> Your stats and settings are automatically included in Android's Google Drive app backup when enabled in{' '}
+                <Text style={styles.bold}>Settings → Google → Backup</Text>.
+              </Text>
+              <Text style={styles.guideStep}>
+                <Text style={styles.bold}>iOS iCloud Backup:</Text> App data is also configured to be included in iCloud Device Backups. No Pause10 account or server required.
+              </Text>
+            </View>
+
+            {/* Manual Export Card */}
+            <View style={styles.guideCard}>
+              <Text style={styles.guideTitle}>📤 Manual Export (.json)</Text>
+              <Text style={styles.guideStep}>
+                Save a portable snapshot to Google Drive, Files, or another device.
+              </Text>
+              <Text style={styles.backupSummaryText}>
+                {promiseStreak} promise streak • {sessions.length} pauses • {reasons.length} reasons • {alternatives.length} alternatives • {checklistItems.length} tasks
+              </Text>
+              <TouchableOpacity
+                style={[styles.backupPrimaryBtn, backupBusy && { opacity: 0.6 }]}
+                disabled={backupBusy}
+                onPress={handleExportBackup}
+              >
+                <Text style={styles.backupPrimaryBtnText}>
+                  {backupBusy ? 'Working...' : 'Export Backup (.json)'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Manual Import Card */}
+            <View style={styles.guideCard}>
+              <Text style={styles.guideTitle}>📥 Manual Import (.json)</Text>
+              <Text style={styles.guideStep}>
+                Restore from a previously exported Pause10 backup file.
+              </Text>
+
+              <Text style={styles.inputLabel}>Import Mode</Text>
+              <View style={styles.categoryPickerRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.catOption,
+                    importMode === 'merge' && { backgroundColor: '#0284C7' },
+                  ]}
+                  onPress={() => setImportMode('merge')}
+                >
+                  <Text
+                    style={[
+                      styles.catOptionText,
+                      importMode === 'merge' && styles.catOptionTextActive,
+                    ]}
+                  >
+                    Merge (Recommended)
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.catOption,
+                    importMode === 'replace' && { backgroundColor: '#DC2626' },
+                    { marginRight: 0 },
+                  ]}
+                  onPress={() => setImportMode('replace')}
+                >
+                  <Text
+                    style={[
+                      styles.catOptionText,
+                      importMode === 'replace' && styles.catOptionTextActive,
+                    ]}
+                  >
+                    Replace All
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.backupModeHint}>
+                {importMode === 'merge'
+                  ? 'Combines your current stats with the backup without duplicating items and keeps your highest streak.'
+                  : 'Overwrites all current reasons, alternatives, tasks, and stats with the backup file.'}
+              </Text>
+
+              <TouchableOpacity
+                style={[styles.backupSecondaryBtn, backupBusy && { opacity: 0.6 }]}
+                disabled={backupBusy}
+                onPress={handleImportBackup}
+              >
+                <Text style={styles.backupSecondaryBtnText}>
+                  {backupBusy ? 'Working...' : 'Import Backup (.json)'}
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
         )}
@@ -1055,5 +1240,44 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     color: '#38BDF8',
     backgroundColor: '#0F172A',
+  },
+  errorBanner: {
+    borderColor: '#EF4444',
+  },
+  errorBannerText: {
+    color: '#FCA5A5',
+  },
+  backupSummaryText: {
+    color: '#94A3B8',
+    fontSize: 12,
+    marginBottom: 14,
+  },
+  backupModeHint: {
+    color: '#94A3B8',
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  backupPrimaryBtn: {
+    backgroundColor: '#0284C7',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  backupPrimaryBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  backupSecondaryBtn: {
+    backgroundColor: '#10B981',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  backupSecondaryBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
   },
 });

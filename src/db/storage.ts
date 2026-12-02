@@ -154,3 +154,16 @@ export async function persistLastShownReasonIds(ids: string[]): Promise<void> {
 export async function persistOnboardingCompleted(completed: boolean): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEYS.ONBOARDING_COMPLETED, completed ? 'true' : 'false');
 }
+
+export async function persistFullAppData(data: AppStateData): Promise<void> {
+  await AsyncStorage.multiSet([
+    [STORAGE_KEYS.REASONS, JSON.stringify(data.reasons)],
+    [STORAGE_KEYS.ALTERNATIVES, JSON.stringify(data.alternatives)],
+    [STORAGE_KEYS.CHECKLIST_ITEMS, JSON.stringify(data.checklistItems)],
+    [STORAGE_KEYS.SESSIONS, JSON.stringify(data.sessions)],
+    [STORAGE_KEYS.PROMISE_STREAK, data.promiseStreak.toString()],
+    [STORAGE_KEYS.LAST_SHOWN_REASONS, JSON.stringify(data.lastShownReasonIds)],
+    [STORAGE_KEYS.ONBOARDING_COMPLETED, data.onboardingCompleted ? 'true' : 'false'],
+    [STORAGE_KEYS.INITIALIZED, 'true'],
+  ]);
+}

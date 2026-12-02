@@ -15,3 +15,5 @@ yarn-error.*
 *.pem
 .env*.local
 *.tsbuildinfo
+/android
+/ios
