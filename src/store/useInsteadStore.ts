@@ -11,9 +11,11 @@ import {
   TimeOfDayPref,
 } from '../types/instead';
 import {
+  AppStateData,
   loadInitialAppData,
   persistAlternatives,
   persistChecklistItems,
+  persistFullAppData,
   persistLastShownReasonIds,
   persistOnboardingCompleted,
   persistReasons,
@@ -24,6 +26,7 @@ import { selectBestReason } from '../features/pause/selectReason';
 import { selectAlternatives } from '../features/pause/selectAlternatives';
 import { parseCustomTargetUrl } from '../lib/urlParser';
 import { cancelTimeboxNudge } from '../lib/notifications';
+import { BackupDataPayload, mergeBackupData } from '../lib/backup';
 
 interface InsteadState {
   isReady: boolean;
@@ -103,6 +106,13 @@ interface InsteadState {
     timeOfDayPref?: TimeOfDayPref
   ) => Promise<void>;
   deleteAlternative: (id: string) => Promise<void>;
+
+  // Backup & Restore
+  getBackupData: () => AppStateData;
+  importBackupData: (
+    incoming: BackupDataPayload,
+    mode: 'merge' | 'replace'
+  ) => Promise<{ sessionsCount: number; reasonsCount: number; streak: number }>;
 }
 
 export const useInsteadStore = create<InsteadState>((set, get) => ({
@@ -660,5 +670,66 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
 
     set({ alternatives: nextAlternatives, suggestedAlternatives: nextSuggested });
     await persistAlternatives(nextAlternatives);
+  },
+
+  getBackupData: (): AppStateData => {
+    const {
+      reasons,
+      alternatives,
+      checklistItems,
+      sessions,
+      promiseStreak,
+      lastShownReasonIds,
+      onboardingCompleted,
+    } = get();
+    return {
+      reasons,
+      alternatives,
+      checklistItems,
+      sessions,
+      promiseStreak,
+      lastShownReasonIds,
+      lastPromiseKeptDate: null,
+      onboardingCompleted,
+    };
+  },
+
+  importBackupData: async (incoming, mode) => {
+    const nextData: AppStateData =
+      mode === 'merge'
+        ? mergeBackupData(get().getBackupData(), incoming)
+        : {
+            reasons: incoming.reasons,
+            alternatives: incoming.alternatives,
+            checklistItems: incoming.checklistItems,
+            sessions: incoming.sessions,
+            promiseStreak: incoming.promiseStreak,
+            lastShownReasonIds: incoming.lastShownReasonIds,
+            lastPromiseKeptDate: null,
+            onboardingCompleted: incoming.onboardingCompleted,
+          };
+
+    await persistFullAppData(nextData);
+
+    const activeReason = selectBestReason(nextData.reasons, nextData.lastShownReasonIds);
+    const suggestedAlternatives = selectAlternatives(nextData.alternatives, 3);
+
+    set({
+      reasons: nextData.reasons,
+      alternatives: nextData.alternatives,
+      checklistItems: nextData.checklistItems,
+      sessions: nextData.sessions,
+      promiseStreak: nextData.promiseStreak,
+      lastShownReasonIds: nextData.lastShownReasonIds,
+      onboardingCompleted: nextData.onboardingCompleted,
+      activeReason,
+      suggestedAlternatives,
+    });
+
+    return {
+      sessionsCount: nextData.sessions.length,
+      reasonsCount: nextData.reasons.length,
+      streak: nextData.promiseStreak,
+    };
   },
 }));
