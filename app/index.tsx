@@ -229,6 +229,12 @@ export default function PauseScreen() {
   }, []);
 
   const handleSelectAlternative = async (alt: Alternative) => {
+    // Selecting an alternative completes the pause immediately without waiting 10s
+    if (!isUnlocked) {
+      setSecondsLeft(0);
+      setIsUnlocked(true);
+    }
+
     // If it's a built-in tool, open modal immediately
     if (alt.builtInTool) {
       chooseAlternative(alt.id).catch((err) => console.warn('Failed to record alternative choice:', err));
@@ -392,8 +398,7 @@ export default function PauseScreen() {
             return (
               <TouchableOpacity
                 key={alt.id}
-                disabled={!isUnlocked}
-                style={[styles.altCard, !isUnlocked && styles.altCardLocked]}
+                style={styles.altCard}
                 onPress={() => handleSelectAlternative(alt)}
                 activeOpacity={0.8}
               >
@@ -749,9 +754,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
     marginBottom: 10,
-  },
-  altCardLocked: {
-    opacity: 0.45,
   },
   altCardContent: {
     width: '100%',

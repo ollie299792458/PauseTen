@@ -89,6 +89,42 @@ describe('useInsteadStore', () => {
     expect(updatedAlt?.timesChosen).toBe(initialChosenCount + 1);
   });
 
+  it('counts toward promiseStreak and stats when choosing an alternative before countdown completes without double-counting', async () => {
+    const { startPauseSession, chooseAlternative, recordCountdownComplete } =
+      useInsteadStore.getState();
+    startPauseSession('manual', 'tiktok');
+
+    const stateBefore = useInsteadStore.getState();
+    const sessionId = stateBefore.activeSessionId!;
+    const streakBefore = stateBefore.promiseStreak;
+    const activeReason = stateBefore.activeReason!;
+    const altToChoose = stateBefore.suggestedAlternatives[0];
+    const altChosenBefore = altToChoose.timesChosen;
+
+    // Choose an alternative immediately before recordCountdownComplete() is called
+    await chooseAlternative(altToChoose.id);
+
+    const stateAfterPick = useInsteadStore.getState();
+    expect(stateAfterPick.promiseStreak).toBe(streakBefore + 1);
+    expect(stateAfterPick.countdownCompletedForSessionId).toBe(sessionId);
+    expect(stateAfterPick.sessions[0].outcome).toBe('redirected');
+    expect(stateAfterPick.sessions[0].countdownCompleted).toBe(true);
+
+    const updatedReason = stateAfterPick.reasons.find((r) => r.id === activeReason.id)!;
+    expect(updatedReason.timesRedirected).toBe(activeReason.timesRedirected + 1);
+
+    const updatedAlt = stateAfterPick.alternatives.find((a) => a.id === altToChoose.id)!;
+    expect(updatedAlt.timesChosen).toBe(altChosenBefore + 1);
+
+    // Subsequent countdown completion or another alternative choice in the same session must not double-increment streak
+    recordCountdownComplete();
+    expect(useInsteadStore.getState().promiseStreak).toBe(streakBefore + 1);
+
+    const secondAlt = stateAfterPick.suggestedAlternatives[1];
+    await chooseAlternative(secondAlt.id);
+    expect(useInsteadStore.getState().promiseStreak).toBe(streakBefore + 1);
+  });
+
   it('records watch anyway choice with custom target and timebox', async () => {
     const { startPauseSession, chooseWatchAnyway } = useInsteadStore.getState();
     startPauseSession('manual', 'tiktok');

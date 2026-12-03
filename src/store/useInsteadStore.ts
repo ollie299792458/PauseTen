@@ -201,7 +201,6 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       reasons,
       alternatives,
       suggestedAlternatives,
-      promiseStreak,
     } = get();
 
     const sessionId = activeSessionId || `sess_${Date.now()}`;
@@ -274,8 +273,8 @@ export const useInsteadStore = create<InsteadState>((set, get) => ({
       (s) => nextAlternatives.find((a) => a.id === s.id) || s
     );
 
-    // If streak was not already counted by countdown completion (e.g. bypassed), count it here
-    const { countdownCompletedForSessionId } = get();
+    // If streak was not already counted by countdown completion (e.g. early alternative pick), count it here
+    const { promiseStreak, countdownCompletedForSessionId } = get();
     const streakAlreadyCounted = countdownCompletedForSessionId === sessionId || !!previousSession;
     const nextStreak = streakAlreadyCounted ? promiseStreak : promiseStreak + 1;
 
